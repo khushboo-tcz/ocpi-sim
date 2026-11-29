@@ -286,6 +286,7 @@ router.post("/handshake", async (req, res) => {
       const connectionName = `${partnerName} (as ${targetRole === "EMSP" ? "eMSP ➔ Partner CPO" : "CPO ➔ Partner eMSP"})`;
 
       activeProfileDoc = await persistHandshakeToDb({
+        profileId: state.activeProfileId || null,
         role: targetRole,
         connectionName,
         partnerRoles: remoteCredentials.roles,

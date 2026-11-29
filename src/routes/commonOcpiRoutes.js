@@ -221,11 +221,44 @@ router.post("/2.2.1/credentials", async (req, res) => {
   // Persist updated credentials to MongoDB if connected
   if (getConnectionStatus() === "CONNECTED") {
     try {
-      const query = state.activeProfileId ? { _id: state.activeProfileId } : { simulatorRole: "CPO" };
-      let profile = await OcpiConnectionProfile.findOne(query);
-      if (!profile) {
-        profile = new OcpiConnectionProfile({ simulatorRole: "CPO" });
+      const partnerName =
+        credentials.roles?.[0]?.business_details?.name ||
+        credentials.roles?.[0]?.party_id ||
+        "Partner";
+      const targetRole = simulator.role || "EMSP";
+      const connectionName = `${partnerName} (as ${targetRole === "EMSP" ? "eMSP ➔ Partner CPO" : "CPO ➔ Partner eMSP"})`;
+
+      let profile = null;
+      if (state.activeProfileId && mongoose.isValidObjectId(state.activeProfileId)) {
+        profile = await OcpiConnectionProfile.findById(state.activeProfileId);
       }
+      if (!profile && credentials.url) {
+        const cleanUrl = String(credentials.url).replace(/\/+$/, "");
+        profile = await OcpiConnectionProfile.findOne({
+          remoteVersionsUrl: { $regex: new RegExp(`^${cleanUrl}/?$`, "i") },
+        });
+      }
+      if (!profile && Array.isArray(credentials.roles) && credentials.roles.length > 0) {
+        const firstRole = credentials.roles[0];
+        if (firstRole.country_code && firstRole.party_id) {
+          profile = await OcpiConnectionProfile.findOne({
+            "partnerRoles.country_code": firstRole.country_code,
+            "partnerRoles.party_id": firstRole.party_id,
+          });
+        }
+      }
+      if (!profile) {
+        profile = await OcpiConnectionProfile.findOne({ simulatorRole: targetRole });
+      }
+      if (!profile) {
+        profile = new OcpiConnectionProfile({
+          name: connectionName,
+          simulatorRole: targetRole,
+        });
+      }
+
+      profile.name = connectionName;
+      profile.simulatorRole = targetRole;
       profile.status = "CONNECTED";
       profile.connectionMode = "HANDSHAKE";
       profile.partnerRoles = credentials.roles;

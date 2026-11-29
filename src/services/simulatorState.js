@@ -446,6 +446,11 @@ async function persistHandshakeToDb({ role, partnerRoles, remoteToken, remoteVer
           simulatorRole: role,
           remoteVersionsUrl: { $regex: new RegExp(`^${cleanUrl}/?$`, "i") },
         });
+        if (!profile) {
+          profile = await OcpiConnectionProfile.findOne({
+            remoteVersionsUrl: { $regex: new RegExp(`^${cleanUrl}/?$`, "i") },
+          });
+        }
       }
       if (!profile && Array.isArray(partnerRoles) && partnerRoles.length > 0) {
         const first = partnerRoles[0];
