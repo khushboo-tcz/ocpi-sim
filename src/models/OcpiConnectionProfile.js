@@ -38,6 +38,7 @@ const ocpiConnectionProfileSchema = new mongoose.Schema(
     remoteVersionsUrl: { type: String, default: null },
     remoteCredentialsUrl: { type: String, default: null },
     partnerLocationsUrl: { type: String, default: null },
+    tokenHeaderFormat: { type: String, enum: ["RAW", "BASE64"], default: "BASE64" },
     partnerRoles: [ocpiRoleSchema],
     status: {
       type: String,

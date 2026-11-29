@@ -34,6 +34,8 @@ const {
   memorySessions,
   memoryCdrs,
   memoryTokens,
+  memoryCommands,
+  memoryChargingProfiles,
   toCleanOcpiLocation,
   toCleanOcpiTariff,
   localRoles,
@@ -53,7 +55,9 @@ const {
   checkPowerConsistency,
   formatPriceSummary,
   validateLocationPayload,
+  ensureDefaultTariff,
 } = require("../services/cpoLocationService");
+const { verifyPassword } = require("../services/authService");
 const {
   getSimulationConfig,
   updateSimulationConfig,
@@ -77,10 +81,24 @@ const { getMemoryLogs, clearMemoryLogs } = require("../services/logger");
 
 // Initiate outgoing credentials handshake
 router.post("/handshake", async (req, res) => {
-  const { partnerVersionsUrl, bootstrapToken, role, partyId, countryCode, businessName } = req.body || {};
+  const {
+    partnerVersionsUrl,
+    bootstrapToken,
+    role,
+    partyId,
+    countryCode,
+    businessName,
+    supportDualRole,
+    tokenHeaderFormat,
+  } = req.body || {};
+
+  const allowDualRole = Boolean(supportDualRole);
+  const cleanToken = String(bootstrapToken || "").trim();
+  const cleanVersionsUrl = String(partnerVersionsUrl || "").trim();
+  const requestedFormat = String(tokenHeaderFormat || "auto").toLowerCase();
 
   try {
-    if (!partnerVersionsUrl || !bootstrapToken) {
+    if (!cleanVersionsUrl || !cleanToken) {
       return res.status(400).json({ status: "ERROR", error: "Partner Versions URL and bootstrap token are required." });
     }
 
@@ -109,20 +127,66 @@ router.post("/handshake", async (req, res) => {
     state.partnerLocationsUrl = null;
 
     const correlationId = crypto.randomUUID();
-    log("Outgoing handshake started", { partnerVersionsUrl, role: simulator.role });
+    log("Outgoing handshake started", { partnerVersionsUrl: cleanVersionsUrl, role: simulator.role, tokenHeaderFormat: requestedFormat });
 
-    const versionsResult = await trackedRequest("GET", partnerVersionsUrl, {
-      headers: requestHeaders(bootstrapToken, correlationId),
-      timeout: 15000,
-    });
-    const versions = unwrapOcpiResponse(versionsResult);
+    let useRawToken = requestedFormat === "raw";
+    let versionsResult = null;
+    let versions = null;
+
+    // 1. Retrieve Versions list (with auto-fallback to RAW if Base64 fails with 2002/401/Auth failed)
+    try {
+      versionsResult = await trackedRequest("GET", cleanVersionsUrl, {
+        headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
+        timeout: 15000,
+      });
+
+      const resBody = versionsResult?.data;
+      if (resBody && (resBody.status_code === 2002 || resBody.status_code === 2001)) {
+        throw new Error(resBody.status_message || `Partner OCPI status ${resBody.status_code}`);
+      }
+      versions = unwrapOcpiResponse(versionsResult);
+    } catch (firstErr) {
+      const isAuthErr =
+        firstErr.response?.status === 401 ||
+        firstErr.response?.status === 403 ||
+        firstErr.response?.data?.status_code === 2002 ||
+        firstErr.response?.data?.status_code === 2001 ||
+        /authorization failed/i.test(firstErr.message) ||
+        /status 2002/i.test(firstErr.message);
+
+      if (isAuthErr && requestedFormat === "auto" && !useRawToken) {
+        log("Partner returned Authorization Failed (2002) with Base64 token. Auto-retrying with RAW token format...", {
+          partnerVersionsUrl: cleanVersionsUrl,
+        });
+        useRawToken = true;
+        try {
+          versionsResult = await trackedRequest("GET", cleanVersionsUrl, {
+            headers: requestHeaders(cleanToken, correlationId, { raw: true }),
+            timeout: 15000,
+          });
+          const retryBody = versionsResult?.data;
+          if (retryBody && (retryBody.status_code === 2002 || retryBody.status_code === 2001)) {
+            throw new Error(retryBody.status_message || `Partner OCPI status ${retryBody.status_code}`);
+          }
+          versions = unwrapOcpiResponse(versionsResult);
+          log("Auto-retry with RAW token succeeded!", { partnerVersionsUrl: cleanVersionsUrl });
+        } catch (retryErr) {
+          throw new Error(
+            `Partner returned '2002 Authorization failed'. Both Base64 and Raw token formats were rejected by ${cleanVersionsUrl}. Please verify that token '${cleanToken.slice(0, 8)}...' is active in your partner's portal (e.g. ChargeCloud) and has not already been used or expired.`
+          );
+        }
+      } else {
+        throw firstErr;
+      }
+    }
+
     if (!Array.isArray(versions)) throw new Error("Partner returned an invalid versions list.");
 
-    const selectedVersion = versions.find((item) => item.version === CONFIG.version);
-    if (!selectedVersion?.url) throw new Error("Partner does not advertise OCPI 2.2.1.");
+    const selectedVersion = versions.find((item) => item.version === CONFIG.version || item.version === "2.2.1" || item.version === "2.2");
+    if (!selectedVersion?.url) throw new Error("Partner does not advertise OCPI 2.2.1 or 2.2.");
 
     const detailsResult = await trackedRequest("GET", selectedVersion.url, {
-      headers: requestHeaders(bootstrapToken, correlationId),
+      headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
       timeout: 15000,
     });
     const details = unwrapOcpiResponse(detailsResult);
@@ -134,7 +198,7 @@ router.post("/handshake", async (req, res) => {
       "POST",
       credentialsEndpoint.url,
       {
-        headers: requestHeaders(bootstrapToken, correlationId),
+        headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
         timeout: 15000,
       },
       {
@@ -182,10 +246,11 @@ router.post("/handshake", async (req, res) => {
       (item) => item.identifier === "locations" && (item.role === "RECEIVER" || !item.role)
     );
 
+    const finalTokenFormat = useRawToken ? "RAW" : "BASE64";
     let activeProfileDoc = null;
 
-    if (isDualRole) {
-      // Dual-role partner (e.g. ChargeCloud UAT): Create complementary profiles for both roles
+    if (allowDualRole && isDualRole) {
+      // User explicitly opted in to generate complementary profiles for both roles:
       // 1. Profile for Simulator as EMSP (targets Partner CPO)
       const emspProfile = await persistHandshakeToDb({
         role: "EMSP",
@@ -196,6 +261,7 @@ router.post("/handshake", async (req, res) => {
         remoteCredentialsUrl: credentialsEndpoint.url,
         endpoints,
         partnerLocationsUrl: locationsSenderEp?.url || null,
+        tokenHeaderFormat: finalTokenFormat,
       });
 
       // 2. Profile for Simulator as CPO (targets Partner EMSP)
@@ -208,23 +274,27 @@ router.post("/handshake", async (req, res) => {
         remoteCredentialsUrl: credentialsEndpoint.url,
         endpoints,
         partnerLocationsUrl: locationsReceiverEp?.url || null,
+        tokenHeaderFormat: finalTokenFormat,
       });
 
       activeProfileDoc = simulator.role === "CPO" ? cpoProfile : emspProfile;
       state.partnerLocationsUrl = simulator.role === "CPO" ? (locationsReceiverEp?.url || null) : (locationsSenderEp?.url || null);
     } else {
-      // Single role partner
+      // Default: Strictly act only as the selected simulator role (creates exactly 1 connection profile)
       const targetRole = simulator.role;
       const targetLocUrl = targetRole === "EMSP" ? locationsSenderEp?.url : locationsReceiverEp?.url;
+      const connectionName = `${partnerName} (as ${targetRole === "EMSP" ? "eMSP ➔ Partner CPO" : "CPO ➔ Partner eMSP"})`;
+
       activeProfileDoc = await persistHandshakeToDb({
         role: targetRole,
-        connectionName: `${partnerName} (as ${targetRole === "EMSP" ? "eMSP ➔ Partner CPO" : "CPO ➔ Partner eMSP"})`,
+        connectionName,
         partnerRoles: remoteCredentials.roles,
         remoteToken: remoteCredentials.token,
         remoteVersionsUrl: remoteCredentials.url,
         remoteCredentialsUrl: credentialsEndpoint.url,
         endpoints,
         partnerLocationsUrl: targetLocUrl || null,
+        tokenHeaderFormat: finalTokenFormat,
       });
       state.partnerLocationsUrl = targetLocUrl || null;
     }
@@ -236,6 +306,7 @@ router.post("/handshake", async (req, res) => {
     log("Credentials exchange completed", {
       role: simulator.role,
       isDualRole,
+      allowDualRole,
       partnerRoles: remoteCredentials.roles.map(({ role, party_id, country_code }) => ({
         role,
         party_id,
@@ -253,12 +324,13 @@ router.post("/handshake", async (req, res) => {
       role: simulator.role,
       profileId: activeProfileDoc?._id ? String(activeProfileDoc._id) : null,
       isDualRole,
+      allowDualRole,
       redirectUrl,
       version: CONFIG.version,
       partnerRoles: state.partnerRoles,
       locationsEndpointAvailable: Boolean(state.partnerLocationsUrl),
-      message: isDualRole
-        ? "Handshake successful! Partner returned both CPO and eMSP roles. Auto-created complementary profiles for both roles."
+      message: (allowDualRole && isDualRole)
+        ? "Handshake successful! Dual-role support enabled: auto-created complementary profiles for both roles."
         : "Credentials exchange completed successfully.",
     });
   } catch (error) {
@@ -442,6 +514,7 @@ router.post("/emsp/handshake", async (req, res) => {
       countryCode,
       partyId,
       businessName,
+      tokenHeaderFormat,
     } = req.body || {};
 
     const result = await performEmspHandshake({
@@ -452,6 +525,7 @@ router.post("/emsp/handshake", async (req, res) => {
       countryCode,
       partyId,
       businessName,
+      tokenHeaderFormat,
     });
     return res.json(result);
   } catch (err) {
@@ -1387,14 +1461,14 @@ router.get("/logs", async (req, res) => {
           doc.response !== undefined
             ? doc.response
             : doc.httpStatus != null || doc.responseBody != null
-            ? {
+              ? {
                 httpStatus: doc.httpStatus,
                 headers: doc.responseHeaders || {},
                 body: doc.responseBody ?? null,
                 ocpiStatusCode: doc.ocpiStatusCode,
                 ocpiStatusMessage: doc.ocpiStatusMessage,
               }
-            : null;
+              : null;
 
         if (
           resObj &&
@@ -1414,9 +1488,9 @@ router.get("/logs", async (req, res) => {
           doc.error ||
           (doc.transportErrorMessage || doc.transportErrorCode
             ? {
-                code: doc.transportErrorCode,
-                message: doc.transportErrorMessage,
-              }
+              code: doc.transportErrorCode,
+              message: doc.transportErrorMessage,
+            }
             : null);
 
         return {
@@ -1531,14 +1605,14 @@ router.get("/logs/:id", async (req, res) => {
           doc.response !== undefined
             ? doc.response
             : doc.httpStatus != null || doc.responseBody != null
-            ? {
+              ? {
                 httpStatus: doc.httpStatus,
                 headers: doc.responseHeaders || {},
                 body: doc.responseBody ?? null,
                 ocpiStatusCode: doc.ocpiStatusCode,
                 ocpiStatusMessage: doc.ocpiStatusMessage,
               }
-            : null;
+              : null;
 
         if (
           resObj &&
@@ -1558,9 +1632,9 @@ router.get("/logs/:id", async (req, res) => {
           doc.error ||
           (doc.transportErrorMessage || doc.transportErrorCode
             ? {
-                code: doc.transportErrorCode,
-                message: doc.transportErrorMessage,
-              }
+              code: doc.transportErrorCode,
+              message: doc.transportErrorMessage,
+            }
             : null);
 
         return res.json({
@@ -1829,6 +1903,90 @@ router.post("/simulation/reset", (req, res) => {
     message: "Simulation reset to IDLE",
     simulation: resetState,
   });
+});
+
+/* -------------------------------------------------------------------------- */
+/* ADMIN OPERATIONS - FACTORY RESET / ERASE ALL SIMULATOR DATA               */
+/* -------------------------------------------------------------------------- */
+
+// POST /api/admin/clear-all-data - Password-protected factory reset
+router.post("/admin/clear-all-data", async (req, res) => {
+  try {
+    const { password } = req.body || {};
+
+    if (!password || !verifyPassword(password)) {
+      return res.status(401).json({
+        success: false,
+        error: "Invalid administrator password. Data was not erased.",
+      });
+    }
+
+    // 1. Wipe all DB collections if MongoDB is connected
+    if (getConnectionStatus() === "CONNECTED") {
+      await Promise.allSettled([
+        OcpiConnectionProfile.deleteMany({}),
+        OcpiEndpoint.deleteMany({}),
+        OcpiVersion.deleteMany({}),
+        OcpiApiLog.deleteMany({}),
+        OcpiLocation.deleteMany({}),
+        OcpiTariff.deleteMany({}),
+        OcpiSession.deleteMany({}),
+        OcpiCdr.deleteMany({}),
+        OcpiToken.deleteMany({}),
+        OcpiEmspTariff.deleteMany({}),
+        OcpiEmspLocation.deleteMany({}),
+        OcpiEmspSession.deleteMany({}),
+        OcpiEmspCdr.deleteMany({}),
+      ]);
+    }
+
+    // 2. Clear all in-memory collections & maps
+    memorySessions.clear();
+    memoryCdrs.clear();
+    memoryTokens.clear();
+    if (memoryCommands && typeof memoryCommands.clear === "function") {
+      memoryCommands.clear();
+    }
+    if (memoryChargingProfiles && typeof memoryChargingProfiles.clear === "function") {
+      memoryChargingProfiles.clear();
+    }
+    memoryLocations.clear();
+    memoryTariffs.clear();
+
+    // 3. Reset in-memory simulator connection state
+    state.status = "DISCONNECTED";
+    state.activeProfileId = null;
+    state.partnerRoles = [];
+    state.remoteToken = null;
+    state.localToken = CONFIG.localToken;
+    state.bootstrapToken = CONFIG.inboundBootstrapToken;
+    state.remoteVersionsUrl = null;
+    state.remoteCredentialsUrl = null;
+    state.partnerLocationsUrl = null;
+    state.lastError = null;
+    state.partnerEndpoints = [];
+
+    // 4. Reset simulation lifecycle operations & memory logs
+    clearMemoryLogs();
+    if (typeof resetSimulation === "function") resetSimulation();
+    if (typeof clearSimulationOperations === "function") clearSimulationOperations();
+
+    // 5. Restore baseline default tariff
+    if (typeof ensureDefaultTariff === "function") {
+      await ensureDefaultTariff();
+    }
+
+    return res.json({
+      success: true,
+      message: "All simulator data, handshake connections, profiles, charging sessions, and logs have been completely erased.",
+    });
+  } catch (err) {
+    console.error("[Admin] Error erasing simulator data:", err);
+    return res.status(500).json({
+      success: false,
+      error: "Failed to erase simulator data: " + err.message,
+    });
+  }
 });
 
 module.exports = router;

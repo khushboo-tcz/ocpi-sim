@@ -7,6 +7,7 @@ const OcpiEmspTariff = require("../models/OcpiEmspTariff");
 const OcpiEmspLocation = require("../models/OcpiEmspLocation");
 const OcpiEmspSession = require("../models/OcpiEmspSession");
 const OcpiEmspCdr = require("../models/OcpiEmspCdr");
+const { OcpiLocation } = require("../models/OcpiLocation");
 const OcpiApiLog = require("../models/OcpiApiLog");
 const { getConnectionStatus } = require("../db/connection");
 const { getMemoryLogs } = require("./logger");
@@ -170,6 +171,7 @@ async function performEmspHandshake({
   countryCode = "IN",
   partyId = "CZS",
   businessName = "ChargeZone eMSP",
+  tokenHeaderFormat = "auto",
 }) {
   if (!partnerVersionsUrl || !bootstrapToken) {
     throw new Error("Partner Versions URL and bootstrap token are required.");
@@ -177,6 +179,9 @@ async function performEmspHandshake({
 
   const cleanCountry = (countryCode || "IN").toUpperCase().trim();
   const cleanParty = (partyId || "CZS").toUpperCase().trim();
+  const cleanToken = bootstrapToken.trim();
+  const cleanUrl = partnerVersionsUrl.trim();
+  const requestedFormat = String(tokenHeaderFormat || "auto").toLowerCase();
 
   if (!/^[A-Z]{2}$/.test(cleanCountry)) {
     throw new Error("Country code must be exactly 2 uppercase letters.");
@@ -186,26 +191,71 @@ async function performEmspHandshake({
   }
 
   const correlationId = crypto.randomUUID();
-  log("EMSP handshake started with external CPO", { partnerVersionsUrl, role: "EMSP" });
+  log("EMSP handshake started with external CPO", { partnerVersionsUrl: cleanUrl, role: "EMSP", tokenHeaderFormat: requestedFormat });
 
-  // 1. Retrieve CPO Versions endpoint
-  const versionsResult = await trackedRequest("GET", partnerVersionsUrl.trim(), {
-    headers: requestHeaders(bootstrapToken.trim(), correlationId),
-    timeout: 15000,
-  });
-  const versions = unwrapOcpiResponse(versionsResult);
+  let useRawToken = requestedFormat === "raw";
+  let versionsResult = null;
+  let versions = null;
+
+  // 1. Retrieve CPO Versions endpoint (with auto-fallback to RAW token if Base64 fails with 2002/auth failure)
+  try {
+    versionsResult = await trackedRequest("GET", cleanUrl, {
+      headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
+      timeout: 15000,
+    });
+
+    const resBody = versionsResult?.data;
+    if (resBody && (resBody.status_code === 2002 || resBody.status_code === 2001)) {
+      throw new Error(resBody.status_message || `Partner OCPI status ${resBody.status_code}`);
+    }
+    versions = unwrapOcpiResponse(versionsResult);
+  } catch (firstErr) {
+    const isAuthErr =
+      firstErr.response?.status === 401 ||
+      firstErr.response?.status === 403 ||
+      firstErr.response?.data?.status_code === 2002 ||
+      firstErr.response?.data?.status_code === 2001 ||
+      /authorization failed/i.test(firstErr.message) ||
+      /status 2002/i.test(firstErr.message);
+
+    if (isAuthErr && requestedFormat === "auto" && !useRawToken) {
+      log("Partner returned Authorization Failed (2002) with Base64 token. Auto-retrying with RAW token format...", {
+        partnerVersionsUrl: cleanUrl,
+      });
+      useRawToken = true;
+      try {
+        versionsResult = await trackedRequest("GET", cleanUrl, {
+          headers: requestHeaders(cleanToken, correlationId, { raw: true }),
+          timeout: 15000,
+        });
+        const retryBody = versionsResult?.data;
+        if (retryBody && (retryBody.status_code === 2002 || retryBody.status_code === 2001)) {
+          throw new Error(retryBody.status_message || `Partner OCPI status ${retryBody.status_code}`);
+        }
+        versions = unwrapOcpiResponse(versionsResult);
+        log("Auto-retry with RAW token succeeded!", { partnerVersionsUrl: cleanUrl });
+      } catch (retryErr) {
+        throw new Error(
+          `Partner returned '2002 Authorization failed'. Both Base64 and Raw token formats were rejected by ${cleanUrl}. Please verify that token '${cleanToken.slice(0, 8)}...' is active in your partner's portal (e.g. ChargeCloud) and has not already been used or expired.`
+        );
+      }
+    } else {
+      throw firstErr;
+    }
+  }
+
   if (!Array.isArray(versions)) {
     throw new Error("Partner returned an invalid versions list; expected array.");
   }
 
-  // 2. Retrieve Version Details for OCPI 2.2.1
+  // 2. Retrieve Version Details for OCPI 2.2.1 or 2.2
   const selectedVersion = versions.find((v) => v.version === "2.2.1" || v.version === "2.2");
   if (!selectedVersion?.url) {
     throw new Error("Partner does not advertise OCPI 2.2.1 or 2.2.");
   }
 
   const detailsResult = await trackedRequest("GET", selectedVersion.url, {
-    headers: requestHeaders(bootstrapToken.trim(), correlationId),
+    headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
     timeout: 15000,
   });
   const details = unwrapOcpiResponse(detailsResult);
@@ -226,7 +276,7 @@ async function performEmspHandshake({
     "POST",
     credentialsEndpoint.url,
     {
-      headers: requestHeaders(bootstrapToken.trim(), correlationId),
+      headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
       timeout: 15000,
     },
     {
@@ -291,6 +341,7 @@ async function performEmspHandshake({
   profile.remoteVersionsUrl = remoteCredentials.url || partnerVersionsUrl;
   profile.remoteCredentialsUrl = credentialsEndpoint.url;
   profile.partnerLocationsUrl = locationsEndpoint?.url || null;
+  profile.tokenHeaderFormat = useRawToken ? "RAW" : "BASE64";
   profile.lastError = null;
   profile.lastHandshakeAt = new Date();
   await profile.save();
@@ -851,8 +902,9 @@ async function deleteEmspHandshake(connectionProfileId) {
       // 4. Delete tariffs from ocpiEmspTariffs
       await OcpiEmspTariff.deleteMany({ connectionProfileId: connectionProfileId }, opts);
 
-      // 5. Delete locations & nested EVSEs/connectors from ocpiEmspLocations
+      // 5. Delete locations & nested EVSEs/connectors from ocpiEmspLocations and ocpiLocations
       await OcpiEmspLocation.deleteMany({ connectionProfileId: connectionProfileId }, opts);
+      await OcpiLocation.deleteMany({ connectionProfileId: connectionProfileId }, opts);
 
       // 6. Delete sessions from ocpiEmspSessions
       await OcpiEmspSession.deleteMany({ connectionProfileId: connectionProfileId }, opts);

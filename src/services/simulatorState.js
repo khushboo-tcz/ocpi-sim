@@ -430,7 +430,7 @@ async function trackedRequest(method, url, config = {}, body) {
   }
 }
 
-async function persistHandshakeToDb({ role, partnerRoles, remoteToken, remoteVersionsUrl, remoteCredentialsUrl, endpoints, partnerLocationsUrl, connectionName, profileId }) {
+async function persistHandshakeToDb({ role, partnerRoles, remoteToken, remoteVersionsUrl, remoteCredentialsUrl, endpoints, partnerLocationsUrl, connectionName, profileId, tokenHeaderFormat }) {
   try {
     if (getConnectionStatus() === "CONNECTED") {
       let profile = null;
@@ -475,6 +475,9 @@ async function persistHandshakeToDb({ role, partnerRoles, remoteToken, remoteVer
       profile.remoteVersionsUrl = remoteVersionsUrl;
       profile.remoteCredentialsUrl = remoteCredentialsUrl;
       profile.partnerLocationsUrl = partnerLocationsUrl;
+      if (tokenHeaderFormat) {
+        profile.tokenHeaderFormat = tokenHeaderFormat;
+      }
       profile.lastError = null;
       profile.lastHandshakeAt = new Date();
       await profile.save();

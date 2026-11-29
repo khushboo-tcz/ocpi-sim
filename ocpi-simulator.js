@@ -26,10 +26,35 @@ const commonOcpiRoutes = require("./src/routes/commonOcpiRoutes");
 const cpoRoutes = require("./src/routes/cpoRoutes");
 const emspRoutes = require("./src/routes/emspRoutes");
 const uiRoutes = require("./src/routes/uiRoutes");
+const authRoutes = require("./src/routes/authRoutes");
+const { authMiddleware, isAuthenticated } = require("./src/services/authService");
 
 const app = express();
 
 app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+
+// Public Auth APIs & Login Screen (accessible without pre-existing session)
+app.use("/api/auth", authRoutes);
+
+app.get("/login", (req, res) => {
+  if (isAuthenticated(req)) {
+    return res.redirect(req.query.returnUrl || "/");
+  }
+  return res.sendFile(path.join(__dirname, "public", "login.html"));
+});
+
+app.get("/login.html", (req, res) => {
+  if (isAuthenticated(req)) {
+    return res.redirect(req.query.returnUrl || "/");
+  }
+  return res.sendFile(path.join(__dirname, "public", "login.html"));
+});
+
+// Protect all internal dashboards, swagger docs, and /api endpoints with authentication
+// (Leaves all external /ocpi/ protocol routes completely untouched)
+app.use(authMiddleware);
+
 app.use(express.static(path.join(__dirname, "public")));
 
 // Friendly dashboard aliases
@@ -219,11 +244,14 @@ async function startServer() {
       console.log(`  OCPI 2.2.1 Simulator running on port ${CONFIG.port}`);
       console.log(`===============================================================`);
       console.log(`  Interactive UI Dashboards:`);
+      console.log(`    - Login Screen:           ${CONFIG.baseUrl}/login`);
       console.log(`    - Handshake & Connections: ${CONFIG.baseUrl}/`);
       console.log(`    - eMSP Explorer:          ${CONFIG.baseUrl}/emsp`);
       console.log(`    - CPO Dashboard:          ${CONFIG.baseUrl}/cpo`);
       console.log(`    - CPO Location Builder:   ${CONFIG.baseUrl}/cpo-locations`);
       console.log(`    - Traffic & Audit Logs:   ${CONFIG.baseUrl}/logs`);
+      console.log(`\n  Authentication:`);
+      console.log(`    - User ID:                ocpi-sim-2027`);
       console.log(`\n  API Documentation:`);
       console.log(`    - Interactive Swagger UI: ${CONFIG.baseUrl}/docs`);
       console.log(`    - Raw OpenAPI Spec:       ${CONFIG.baseUrl}/swagger.json`);
