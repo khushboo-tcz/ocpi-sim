@@ -92,7 +92,7 @@ router.post("/handshake", async (req, res) => {
     tokenHeaderFormat,
   } = req.body || {};
 
-  const allowDualRole = Boolean(supportDualRole);
+  const allowDualRole = supportDualRole === true || supportDualRole === "true" || supportDualRole === 1 || supportDualRole === "1";
   const cleanToken = String(bootstrapToken || "").trim();
   const cleanVersionsUrl = String(partnerVersionsUrl || "").trim();
   const requestedFormat = String(tokenHeaderFormat || "auto").toLowerCase();
@@ -515,6 +515,7 @@ router.post("/emsp/handshake", async (req, res) => {
       partyId,
       businessName,
       tokenHeaderFormat,
+      supportDualRole,
     } = req.body || {};
 
     const result = await performEmspHandshake({
@@ -526,6 +527,7 @@ router.post("/emsp/handshake", async (req, res) => {
       partyId,
       businessName,
       tokenHeaderFormat,
+      supportDualRole: Boolean(supportDualRole),
     });
     return res.json(result);
   } catch (err) {

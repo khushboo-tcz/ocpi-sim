@@ -172,6 +172,7 @@ async function performEmspHandshake({
   partyId = "CZS",
   businessName = "ChargeZone eMSP",
   tokenHeaderFormat = "auto",
+  supportDualRole = false,
 }) {
   if (!partnerVersionsUrl || !bootstrapToken) {
     throw new Error("Partner Versions URL and bootstrap token are required.");
@@ -380,10 +381,11 @@ async function performEmspHandshake({
     );
   }
 
-  // If partner is dual-role (advertises both CPO and EMSP roles), also create/sync complementary CPO profile
+  // If partner is dual-role and user explicitly opted in, also create/sync complementary CPO profile
   const hasCpoRole = partnerRoles.some((r) => String(r.role).toUpperCase() === "CPO");
   const hasEmspRole = partnerRoles.some((r) => String(r.role).toUpperCase() === "EMSP");
-  if (hasCpoRole && hasEmspRole) {
+  const allowDualRole = Boolean(supportDualRole);
+  if (allowDualRole && hasCpoRole && hasEmspRole) {
     const cpoLocationsEndpoint = endpoints.find(
       (item) => item.identifier === "locations" && (item.role === "RECEIVER" || !item.role)
     );
