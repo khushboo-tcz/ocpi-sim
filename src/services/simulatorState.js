@@ -446,11 +446,6 @@ async function persistHandshakeToDb({ role, partnerRoles, remoteToken, remoteVer
           simulatorRole: role,
           remoteVersionsUrl: { $regex: new RegExp(`^${cleanUrl}/?$`, "i") },
         });
-        if (!profile) {
-          profile = await OcpiConnectionProfile.findOne({
-            remoteVersionsUrl: { $regex: new RegExp(`^${cleanUrl}/?$`, "i") },
-          });
-        }
       }
       if (!profile && Array.isArray(partnerRoles) && partnerRoles.length > 0) {
         const first = partnerRoles[0];
@@ -461,9 +456,6 @@ async function persistHandshakeToDb({ role, partnerRoles, remoteToken, remoteVer
             "partnerRoles.party_id": first.party_id,
           });
         }
-      }
-      if (!profile) {
-        profile = await OcpiConnectionProfile.findOne({ simulatorRole: role });
       }
       if (!profile) {
         profile = new OcpiConnectionProfile({ simulatorRole: role, name: connectionName || `${role} Connection` });

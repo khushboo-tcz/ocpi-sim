@@ -235,6 +235,7 @@ router.post("/2.2.1/credentials", async (req, res) => {
       if (!profile && credentials.url) {
         const cleanUrl = String(credentials.url).replace(/\/+$/, "");
         profile = await OcpiConnectionProfile.findOne({
+          simulatorRole: targetRole,
           remoteVersionsUrl: { $regex: new RegExp(`^${cleanUrl}/?$`, "i") },
         });
       }
@@ -242,13 +243,11 @@ router.post("/2.2.1/credentials", async (req, res) => {
         const firstRole = credentials.roles[0];
         if (firstRole.country_code && firstRole.party_id) {
           profile = await OcpiConnectionProfile.findOne({
+            simulatorRole: targetRole,
             "partnerRoles.country_code": firstRole.country_code,
             "partnerRoles.party_id": firstRole.party_id,
           });
         }
-      }
-      if (!profile) {
-        profile = await OcpiConnectionProfile.findOne({ simulatorRole: targetRole });
       }
       if (!profile) {
         profile = new OcpiConnectionProfile({

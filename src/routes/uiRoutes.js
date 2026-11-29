@@ -122,6 +122,7 @@ router.post("/handshake", async (req, res) => {
     simulator.businessName = businessName || simulator.businessName;
 
     state.status = "CONNECTING";
+    state.activeProfileId = null;
     state.lastError = null;
     state.partnerEndpoints = [];
     state.partnerLocationsUrl = null;
