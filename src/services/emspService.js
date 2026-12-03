@@ -736,12 +736,23 @@ async function sendStartSessionCommand({
   const partnerCountry = partner.country_code || "IN";
   const partnerParty = partner.party_id || "CZS";
 
-  const sessionToken = token || {
+  const baseToken = token || {
     country_code: partnerCountry,
     party_id: partnerParty,
     uid: "TOK-998877",
     type: "RFID",
     contract_id: `${partnerParty}-CONTRACT-001`,
+  };
+
+  // Ensure full OCPI 2.2.1 Token object (issuer, valid, whitelist, last_updated are mandatory)
+  const allowedWhitelist = ["ALWAYS", "ALLOWED", "ALLOWED_OFFLINE", "NEVER"];
+  const wl = String(baseToken.whitelist || "ALLOWED").toUpperCase();
+  const sessionToken = {
+    ...baseToken,
+    issuer: baseToken.issuer || "ChargeRoam",
+    valid: typeof baseToken.valid === "boolean" ? baseToken.valid : true,
+    whitelist: allowedWhitelist.includes(wl) ? wl : "ALLOWED",
+    last_updated: baseToken.last_updated || new Date().toISOString(),
   };
 
   const payload = {

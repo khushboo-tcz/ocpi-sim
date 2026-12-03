@@ -103,6 +103,15 @@ function toCleanOcpiLocation(loc) {
   if (Array.isArray(raw.evses)) {
     raw.evses = raw.evses.map(evse => {
       delete evse._id;
+
+      // Ensure eMI3-compliant evse_id is always present (e.g. IN*CZS*E001)
+      if (!evse.evse_id || !String(evse.evse_id).trim()) {
+        const cc = String(raw.country_code || "IN").toUpperCase();
+        const pid = String(raw.party_id || "CZS").toUpperCase();
+        const suffix = String(evse.uid || "1").toUpperCase().replace(/^EVSE/, "").replace(/[^A-Z0-9]/g, "").slice(0, 30) || "1";
+        evse.evse_id = `${cc}*${pid}*E${suffix}`;
+      }
+
       if (Array.isArray(evse.connectors)) {
         evse.connectors = evse.connectors.map(c => {
           delete c._id;

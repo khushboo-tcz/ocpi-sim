@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OCPI 2.2.1 eMSP Dashboard &amp; Operations Center</title>
+<title>eMSP Dashboard · ChargeRoam</title>
+<link rel="icon" type="image/png" href="/assets/chargezone-icon.png">
 <style>
   :root {
     --primary: #2458d3;
@@ -766,10 +767,10 @@
     <!-- App Sidebar -->
     <aside class="app-sidebar" id="appSidebar">
       <div class="sidebar-brand">
-        <div class="brand-icon">⚡</div>
+        <div class="brand-icon" style="background:transparent;border:none;box-shadow:none;"><img src="/assets/chargezone-icon.png" alt="ChargeZone" style="width:36px;height:36px;object-fit:contain;"></div>
         <div class="brand-text">
-          <h2>OCPI Simulator</h2>
-          <span>v2.2.1 Protocol Gateway</span>
+          <h2>ChargeRoam</h2>
+          <span>OCPI 2.2.1 Roaming Simulator</span>
         </div>
       </div>
 
@@ -941,8 +942,11 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
             Pull Locations from CPO
           </button>
+          <button id="deleteAllLocationsBtn" class="outline" style="color:#dc2626;border-color:#fecaca;">🗑 Remove All</button>
         </div>
       </div>
+
+      <div id="locStatsBar" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px;"></div>
 
       <div class="toolbar">
         <input type="search" id="locationSearchInput" class="search-input" placeholder="Filter by station name, city, address, EVSE UID or connector ID…">
@@ -1210,6 +1214,15 @@
         <label>eMSP User Token (RFID / Contract)</label>
         <input type="text" id="cmdTokenUid" value="TOK-998877">
       </div>
+      <div class="form-group" style="margin-bottom: 12px;">
+        <label>Token Whitelist</label>
+        <select id="cmdTokenWhitelist">
+          <option value="ALLOWED" selected>ALLOWED</option>
+          <option value="ALWAYS">ALWAYS</option>
+          <option value="ALLOWED_OFFLINE">ALLOWED_OFFLINE</option>
+          <option value="NEVER">NEVER</option>
+        </select>
+      </div>
       <div id="cmdResultBox" style="display: none; margin-top: 12px;">
         <pre id="cmdResultPre"></pre>
       </div>
@@ -1217,6 +1230,28 @@
     <div class="modal-footer">
       <button class="outline" onclick="closeModal('startSessionModal')">Cancel</button>
       <button class="success" id="btnConfirmStartSession">Start Session</button>
+    </div>
+  </div>
+</div>
+
+<!-- Location Detail Modal -->
+<div id="locationDetailModal" class="modal-overlay">
+  <div class="modal-card" style="max-width:760px;width:94%;">
+    <div class="modal-header">
+      <div>
+        <h3 style="margin:0;font-size:16px;" id="locDetailTitle">Location</h3>
+        <div id="locDetailSub" style="font-size:12px;color:#64748b;margin-top:2px;"></div>
+      </div>
+      <button class="outline btn-sm" onclick="closeModal('locationDetailModal')">✕</button>
+    </div>
+    <div class="modal-body" style="max-height:65vh;overflow-y:auto;">
+      <input type="search" id="locDetailEvseSearch" class="search-input" placeholder="Filter EVSEs by UID, EVSE ID, status or connector…" style="width:100%;margin-bottom:10px;">
+      <div id="locDetailBody"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="outline" id="locDetailJsonBtn">View JSON</button>
+      <button class="outline" id="locDetailDeleteBtn" style="color:#dc2626;border-color:#fecaca;">🗑 Remove Location</button>
+      <button class="btn" onclick="closeModal('locationDetailModal')">Close</button>
     </div>
   </div>
 </div>
@@ -1623,102 +1658,193 @@
     }
   }
 
+  function locEvseStatusClass(s) {
+    return s === "AVAILABLE" ? "ok" : (s === "CHARGING" || s === "RESERVED") ? "info" : "warn";
+  }
+
+  function renderLocStats(list) {
+    const bar = document.getElementById("locStatsBar");
+    if (!bar) return;
+    let evseCount = 0, connCount = 0, available = 0;
+    list.forEach(l => (l.evses || []).forEach(e => {
+      evseCount++;
+      connCount += (e.connectors || []).length;
+      if (e.status === "AVAILABLE") available++;
+    }));
+    const tile = (label, val, color) => `
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;">
+        <div style="font-size:11px;color:#64748b;font-weight:600;text-transform:uppercase;letter-spacing:.03em;">${label}</div>
+        <div style="font-size:20px;font-weight:700;color:${color};margin-top:2px;">${val}</div>
+      </div>`;
+    bar.innerHTML =
+      tile("Total Locations Fetched", list.length, "#0f172a") +
+      tile("Total EVSEs", evseCount, "#2563eb") +
+      tile("Total Connectors", connCount, "#7c3aed") +
+      tile("Available EVSEs", available, "#16a34a");
+  }
+
   function renderLocations() {
     const container = document.getElementById("locationsListContainer");
     const search = document.getElementById("locationSearchInput").value.toLowerCase().trim();
 
-    const filtered = locationsData.filter(loc => {
-      if (!search) return true;
-      return JSON.stringify(loc).toLowerCase().includes(search);
-    });
+    renderLocStats(locationsData);
+    const delAllBtn = document.getElementById("deleteAllLocationsBtn");
+    if (delAllBtn) delAllBtn.disabled = !locationsData.length;
 
-    document.getElementById("locationsFilterCount").textContent = filtered.length + " Stations";
+    const filtered = locationsData.filter(loc => !search || JSON.stringify(loc).toLowerCase().includes(search));
+    document.getElementById("locationsFilterCount").textContent =
+      (search ? `${filtered.length} of ${locationsData.length}` : filtered.length) + " Stations";
 
     if (!filtered.length) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <p>No locations match your search query.</p>
-        </div>
-      `;
+      container.innerHTML = `<div class="empty-state"><p>${locationsData.length ? "No locations match your search query." : "No locations stored for this CPO. Click \"Pull Locations from CPO\"."}</p></div>`;
       return;
     }
 
     container.innerHTML = `
-      <div class="locations-grid">
-        ${filtered.map(loc => {
-          const coords = loc.coordinates || {};
-          const geoStr = coords.latitude && coords.longitude
-            ? `${Number(coords.latitude).toFixed(4)}, ${Number(coords.longitude).toFixed(4)}`
-            : "—";
-          const evses = loc.evses || [];
+      <div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+          <thead>
+            <tr style="background:#f1f5f9;text-align:left;color:#475569;font-size:11.5px;text-transform:uppercase;">
+              <th style="padding:10px 12px;">#</th>
+              <th style="padding:10px 12px;">Location</th>
+              <th style="padding:10px 12px;">City</th>
+              <th style="padding:10px 12px;">EVSEs</th>
+              <th style="padding:10px 12px;">Status</th>
+              <th style="padding:10px 12px;text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filtered.map((loc, idx) => {
+              const evses = loc.evses || [];
+              const avail = evses.filter(e => e.status === "AVAILABLE").length;
+              const conns = evses.reduce((n, e) => n + (e.connectors || []).length, 0);
+              const safeId = escapeHtml(loc.id);
+              return `
+                <tr class="loc-row" data-loc-id="${safeId}" style="border-top:1px solid #e2e8f0;cursor:pointer;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background=''">
+                  <td style="padding:10px 12px;color:#94a3b8;">${idx + 1}</td>
+                  <td style="padding:10px 12px;">
+                    <div style="font-weight:650;color:#0f172a;">${escapeHtml(loc.name || loc.id)}</div>
+                    <div style="font-size:11px;color:#64748b;">ID: ${safeId}</div>
+                  </td>
+                  <td style="padding:10px 12px;color:#334155;">${escapeHtml(loc.city || "—")}</td>
+                  <td style="padding:10px 12px;"><span class="badge neutral">${evses.length} EVSE · ${conns} Conn</span></td>
+                  <td style="padding:10px 12px;"><span class="badge ${avail ? "ok" : "warn"}">${avail}/${evses.length} Available</span></td>
+                  <td style="padding:10px 12px;text-align:right;white-space:nowrap;">
+                    <button class="btn btn-sm" data-action="open" data-loc-id="${safeId}">View EVSEs ▸</button>
+                    <button class="outline btn-sm" data-action="delete" data-loc-id="${safeId}" style="color:#dc2626;border-color:#fecaca;" title="Remove this location">🗑</button>
+                  </td>
+                </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>`;
 
-          return `
-            <div class="location-card">
-              <div class="loc-header">
-                <div>
-                  <h3 class="loc-title">${escapeHtml(loc.name || loc.id)}</h3>
-                  <span class="badge neutral" style="font-size: 11px; margin-top: 3px;">ID: ${escapeHtml(loc.id)}</span>
-                </div>
-                <div style="display: flex; gap: 4px;">
-                  <span class="badge ${loc.parking_type ? 'info' : 'ok'}">${escapeHtml(loc.parking_type || "ACTIVE")}</span>
-                  <button class="outline btn-sm" onclick='showJsonModal("Location: ${escapeHtml(loc.id)}", ${JSON.stringify(loc)})' title="View complete original OCPI Location payload">JSON</button>
-                </div>
-              </div>
+    container.querySelectorAll("tr.loc-row").forEach(row => {
+      row.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("button[data-action]");
+        const id = row.getAttribute("data-loc-id");
+        if (btn && btn.dataset.action === "delete") {
+          ev.stopPropagation();
+          deleteEmspLocation(id);
+          return;
+        }
+        openLocationDetail(id);
+      });
+    });
+  }
 
-              <div class="loc-address">
-                ${escapeHtml(loc.address || "—")}, ${escapeHtml(loc.city || "")} ${escapeHtml(loc.postal_code || "")}<br>
-                <strong>${escapeHtml(loc.country || "IN")}</strong>
-              </div>
+  let currentDetailLocId = null;
 
-              <div class="loc-geo">
-                📍 <span>${geoStr}</span>
-                ${(coords.latitude && coords.longitude) ? `<a href="https://maps.google.com/?q=${coords.latitude},${coords.longitude}" target="_blank" style="color: #2458d3; margin-left: 4px; text-decoration: none;">Map ↗</a>` : ''}
-              </div>
+  function openLocationDetail(locId) {
+    const loc = locationsData.find(l => String(l.id) === String(locId));
+    if (!loc) return;
+    currentDetailLocId = loc.id;
+    const evses = loc.evses || [];
+    document.getElementById("locDetailTitle").textContent = loc.name || loc.id;
+    document.getElementById("locDetailSub").textContent =
+      `ID: ${loc.id} · ${[loc.address, loc.city, loc.country].filter(Boolean).join(", ")} · ${evses.length} EVSE(s)`;
+    document.getElementById("locDetailEvseSearch").value = "";
+    renderLocationDetailEvses();
+    openModal("locationDetailModal");
+  }
 
-              <div class="evse-list">
-                <div style="font-size: 11.5px; font-weight: 700; color: #475569; margin-bottom: 6px; display: flex; justify-content: space-between;">
-                  <span>EVSEs (${evses.length})</span>
-                  <span style="font-weight: 400; color: #64748b;">${escapeHtml(loc.time_zone || "UTC")}</span>
-                </div>
+  function renderLocationDetailEvses() {
+    const loc = locationsData.find(l => String(l.id) === String(currentDetailLocId));
+    const body = document.getElementById("locDetailBody");
+    if (!loc) { body.innerHTML = ""; return; }
+    const q = document.getElementById("locDetailEvseSearch").value.toLowerCase().trim();
+    const evses = (loc.evses || []).filter(e => !q || JSON.stringify(e).toLowerCase().includes(q));
+    if (!evses.length) {
+      body.innerHTML = `<div class="empty-state"><p>No EVSEs match.</p></div>`;
+      return;
+    }
+    body.innerHTML = evses.map((evse, i) => {
+      const st = evse.status || "UNKNOWN";
+      const conns = evse.connectors || [];
+      return `
+        <details ${evses.length <= 3 ? "open" : ""} style="border:1px solid #e2e8f0;border-radius:8px;margin-bottom:8px;background:#fff;">
+          <summary style="padding:10px 12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="font-weight:650;color:#0f172a;">
+              ${escapeHtml(evse.uid || "EVSE " + (i + 1))}
+              ${evse.evse_id ? `<span style="font-weight:400;color:#64748b;font-size:11.5px;margin-left:6px;">${escapeHtml(evse.evse_id)}</span>` : ""}
+            </span>
+            <span style="display:flex;gap:6px;align-items:center;">
+              <span class="badge neutral" style="font-size:10px;">${conns.length} Conn</span>
+              <span class="badge ${locEvseStatusClass(st)}" style="font-size:10px;">${escapeHtml(st)}</span>
+            </span>
+          </summary>
+          <div style="padding:0 12px 10px;">
+            ${conns.map(c => {
+              const kw = c.max_electric_power ? (c.max_electric_power / 1000).toFixed(0) + " kW" : "";
+              return `
+                <div class="connector-box">
+                  <div>
+                    <strong>${escapeHtml(c.id || "1")}</strong> · ${escapeHtml(c.standard || "Connector")}
+                    <span style="color:#64748b;margin-left:4px;">${kw} ${escapeHtml(c.power_type || "")} ${escapeHtml(c.format || "")}</span>
+                  </div>
+                  <button class="btn btn-sm" style="background:#16a34a;font-size:11px;padding:3px 8px;"
+                    data-start="1" data-evse="${escapeHtml(evse.uid)}" data-conn="${escapeHtml(c.id)}">⚡ Start</button>
+                </div>`;
+            }).join("") || `<div style="font-size:12px;color:#94a3b8;">No connectors</div>`}
+          </div>
+        </details>`;
+    }).join("");
 
-                ${evses.map(evse => {
-                  const connectors = evse.connectors || [];
-                  const evseStatus = evse.status || "UNKNOWN";
-                  const statusClass = evseStatus === "AVAILABLE" ? "ok" : evseStatus === "CHARGING" ? "info" : "warn";
+    body.querySelectorAll("button[data-start]").forEach(b => {
+      b.addEventListener("click", () => {
+        closeModal("locationDetailModal");
+        openStartSessionModal(loc.id, b.dataset.evse, b.dataset.conn);
+      });
+    });
+  }
 
-                  return `
-                    <div class="evse-item">
-                      <div class="evse-header">
-                        <span>${escapeHtml(evse.uid || evse.evse_id || "EVSE")}</span>
-                        <span class="badge ${statusClass}" style="font-size: 10px; padding: 2px 6px;">
-                          ${escapeHtml(evseStatus)}
-                        </span>
-                      </div>
+  async function deleteEmspLocation(locId) {
+    if (!currentProfileId) return;
+    if (!confirm(`Remove location '${locId}' from the simulator? (This only deletes the local copy.)`)) return;
+    try {
+      const res = await fetch(`/api/emsp/locations/${encodeURIComponent(locId)}?profileId=${encodeURIComponent(currentProfileId)}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to remove location");
+      showBanner("success", `Location '${locId}' removed.`);
+      closeModal("locationDetailModal");
+      await loadStoredLocations();
+    } catch (err) {
+      showBanner("error", err.message);
+    }
+  }
 
-                      ${connectors.map(c => {
-                        const kwStr = c.max_electric_power ? (c.max_electric_power / 1000).toFixed(0) + " kW" : "";
-                        return `
-                          <div class="connector-box">
-                            <div>
-                              <strong>${escapeHtml(c.id || "1")}</strong> · ${escapeHtml(c.standard || "Connector")}
-                              <span style="color: #64748b; margin-left: 4px;">${kwStr} ${escapeHtml(c.power_type || "")}</span>
-                            </div>
-                            <button class="btn btn-sm" style="background: #16a34a; font-size: 11px; padding: 3px 8px;"
-                              onclick="openStartSessionModal('${escapeHtml(loc.id)}', '${escapeHtml(evse.uid)}', '${escapeHtml(c.id)}')">
-                              ⚡ Start
-                            </button>
-                          </div>
-                        `;
-                      }).join('')}
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
+  async function deleteAllEmspLocations() {
+    if (!currentProfileId || !locationsData.length) return;
+    if (!confirm(`Remove ALL ${locationsData.length} fetched locations for this connection? (Local copy only.)`)) return;
+    try {
+      const res = await fetch(`/api/emsp/locations?profileId=${encodeURIComponent(currentProfileId)}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to remove locations");
+      showBanner("success", `Removed ${data.deleted || 0} locations.`);
+      await loadStoredLocations();
+    } catch (err) {
+      showBanner("error", err.message);
+    }
   }
 
   // =========================================================================
@@ -1972,6 +2098,10 @@
         uid: document.getElementById("cmdTokenUid").value.trim() || "TOK-998877",
         type: "RFID",
         contract_id: "CZS-CONTRACT-001",
+        issuer: "ChargeRoam",
+        valid: true,
+        whitelist: document.getElementById("cmdTokenWhitelist").value || "ALLOWED",
+        last_updated: new Date().toISOString(),
       },
     };
 
@@ -2040,6 +2170,10 @@
   document.getElementById("btnRefreshCdrs").addEventListener("click", loadStoredCdrs);
 
   document.getElementById("locationSearchInput").addEventListener("input", renderLocations);
+  document.getElementById("deleteAllLocationsBtn").addEventListener("click", deleteAllEmspLocations);
+  document.getElementById("locDetailEvseSearch").addEventListener("input", renderLocationDetailEvses);
+  document.getElementById("locDetailJsonBtn").addEventListener("click", () => { const l = locationsData.find(x => String(x.id) === String(currentDetailLocId)); if (l) showJsonModal("Location: " + l.id, l); });
+  document.getElementById("locDetailDeleteBtn").addEventListener("click", () => currentDetailLocId && deleteEmspLocation(currentDetailLocId));
   document.getElementById("tariffSearchInput").addEventListener("input", renderTariffs);
   document.getElementById("endpointSearch").addEventListener("input", renderEndpoints);
   document.getElementById("endpointRoleFilter").addEventListener("change", renderEndpoints);

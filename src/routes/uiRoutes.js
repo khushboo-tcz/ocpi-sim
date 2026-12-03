@@ -632,6 +632,31 @@ router.get("/emsp/locations", async (req, res) => {
   }
 });
 
+// DELETE /api/emsp/locations - Remove ALL stored (pulled) locations for a connection profile
+router.delete("/emsp/locations", async (req, res) => {
+  const profileId = req.query?.profileId || req.body?.profileId || state.activeProfileId;
+  if (!profileId) return res.status(400).json({ error: "profileId is required." });
+  try {
+    const result = await OcpiEmspLocation.deleteMany({ connectionProfileId: profileId });
+    return res.json({ success: true, deleted: result.deletedCount || 0 });
+  } catch (err) {
+    return res.status(500).json({ error: "Failed to delete locations: " + err.message });
+  }
+});
+
+// DELETE /api/emsp/locations/:id - Remove a single stored (pulled) location
+router.delete("/emsp/locations/:id", async (req, res) => {
+  const profileId = req.query?.profileId || req.body?.profileId || state.activeProfileId;
+  if (!profileId) return res.status(400).json({ error: "profileId is required." });
+  try {
+    const result = await OcpiEmspLocation.deleteOne({ connectionProfileId: profileId, id: req.params.id });
+    if (!result.deletedCount) return res.status(404).json({ error: `Location '${req.params.id}' not found.` });
+    return res.json({ success: true, deleted: 1 });
+  } catch (err) {
+    return res.status(500).json({ error: "Failed to delete location: " + err.message });
+  }
+});
+
 // POST /api/emsp/commands/start - Trigger START_SESSION command
 router.post("/emsp/commands/start", async (req, res) => {
   const { profileId, locationId, evseUid, connectorId, token } = req.body || {};
@@ -1806,15 +1831,18 @@ router.post("/simulation/start", async (req, res) => {
     const { location_id, evse_uid, connector_id, token, response_url } = req.body || {};
 
     // Default token if not provided
-    const sessionToken = token || {
+    const sessionToken = {
       country_code: simulator.countryCode,
       party_id: simulator.partyId,
       uid: "TOK-SIM-001",
       type: "RFID",
       contract_id: "CZK-CONTRACT-001",
-      valid: true,
-      issuer: simulator.businessName,
+      ...(token || {}),
     };
+    sessionToken.issuer = sessionToken.issuer || "ChargeRoam";
+    if (typeof sessionToken.valid !== "boolean") sessionToken.valid = true;
+    sessionToken.whitelist = sessionToken.whitelist || "ALLOWED";
+    sessionToken.last_updated = sessionToken.last_updated || new Date().toISOString();
 
     // If location_id is not specified, grab first available location
     let targetLocationId = location_id;
