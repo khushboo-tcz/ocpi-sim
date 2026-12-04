@@ -1015,6 +1015,18 @@
         </div>
       </div>
 
+      <div style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h3 style="margin:0;font-size:14px;color:#0f172a;">⚡ Live Charging Sessions <span id="liveSessionsCount" class="badge ok" style="margin-left:6px;">0</span></h3>
+          <label style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="liveAutoRefresh" checked> Auto-refresh (10s)
+          </label>
+        </div>
+        <div id="liveSessionsContainer" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;"></div>
+      </div>
+
+      <h3 style="margin:0 0 8px;font-size:14px;color:#0f172a;">All Sessions</h3>
+
       <div class="table-wrap">
         <table>
           <thead>
@@ -1794,6 +1806,14 @@
             </span>
           </summary>
           <div style="padding:0 12px 10px;">
+            ${(() => {
+              const live = (sessionsData || []).find(s => isLiveSession(s) && String(s.location_id) === String(loc.id) && s.evse_uid === evse.uid);
+              return live ? `
+                <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:8px 10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
+                  <span>⚡ <strong>Session running</strong> · <span class="code-font">${escapeHtml(live.id)}</span> · ${(Number(live.kwh) || 0).toFixed(3)} kWh · ${fmtDuration(live.start_date_time)}</span>
+                  <button class="danger btn-sm" data-stop="${escapeHtml(live.id)}">🛑 Stop</button>
+                </div>` : "";
+            })()}
             ${conns.map(c => {
               const kw = c.max_electric_power ? (c.max_electric_power / 1000).toFixed(0) + " kW" : "";
               return `
@@ -1809,6 +1829,10 @@
           </div>
         </details>`;
     }).join("");
+
+    body.querySelectorAll("button[data-stop]").forEach(b => {
+      b.addEventListener("click", () => stopSession(b.dataset.stop));
+    });
 
     body.querySelectorAll("button[data-start]").forEach(b => {
       b.addEventListener("click", () => {
@@ -2010,7 +2034,65 @@
     document.getElementById("sessionsCdrsCountDisplay").textContent = `${sessionsData.length} / ${cdrsData.length}`;
   }
 
+  function isLiveSession(s) {
+    const st = String(s.status || "").toUpperCase();
+    return (st === "ACTIVE" || st === "PENDING" || st === "RESERVATION") && !s.end_date_time;
+  }
+
+  function fmtDuration(fromIso) {
+    if (!fromIso) return "—";
+    const sec = Math.max(0, Math.floor((Date.now() - new Date(fromIso).getTime()) / 1000));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return (h ? h + "h " : "") + m + "m " + s + "s";
+  }
+
+  function findChargerDetails(s) {
+    const loc = locationsData.find(l => String(l.id) === String(s.location_id));
+    const evse = loc ? (loc.evses || []).find(e => e.uid === s.evse_uid) : null;
+    const conn = evse ? (evse.connectors || []).find(c => String(c.id) === String(s.connector_id)) : null;
+    return { loc, evse, conn };
+  }
+
+  function renderLiveSessions() {
+    const box = document.getElementById("liveSessionsContainer");
+    if (!box) return;
+    const live = sessionsData.filter(isLiveSession);
+    document.getElementById("liveSessionsCount").textContent = live.length;
+    if (!live.length) {
+      box.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:14px;">No charging session is running right now.</div>`;
+      return;
+    }
+    box.innerHTML = live.map(s => {
+      const { loc, evse, conn } = findChargerDetails(s);
+      const kw = conn?.max_electric_power ? (conn.max_electric_power / 1000).toFixed(0) + " kW" : "";
+      const cost = s.total_cost?.incl_vat != null ? `${s.currency || ""} ${Number(s.total_cost.incl_vat).toFixed(2)}` : "—";
+      const row = (k, v) => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:2px 0;"><span style="color:#64748b;">${k}</span><span style="font-weight:600;color:#0f172a;text-align:right;">${v}</span></div>`;
+      return `
+        <div style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:13px;color:#14532d;">${escapeHtml(loc?.name || s.location_id || "Unknown Location")}</strong>
+            <span class="badge ok">${escapeHtml(s.status || "ACTIVE")}</span>
+          </div>
+          ${row("Session ID", `<span class="code-font">${escapeHtml(s.id)}</span>`)}
+          ${row("EVSE", escapeHtml(evse?.evse_id || s.evse_uid || "—"))}
+          ${row("EVSE Status", `<span class="badge ${locEvseStatusClass(evse?.status)}" style="font-size:10px;">${escapeHtml(evse?.status || "UNKNOWN")}</span>`)}
+          ${row("Connector", escapeHtml([s.connector_id, conn?.standard, kw, conn?.power_type].filter(Boolean).join(" · ") || "—"))}
+          ${row("Token", escapeHtml(s.cdr_token?.uid || "—"))}
+          ${row("Energy", `${(Number(s.kwh) || 0).toFixed(3)} kWh`)}
+          ${row("Cost", cost)}
+          ${row("Started", s.start_date_time ? new Date(s.start_date_time).toLocaleTimeString() : "—")}
+          ${row("Duration", fmtDuration(s.start_date_time))}
+          ${row("Last Update", s.last_updated ? new Date(s.last_updated).toLocaleTimeString() : "—")}
+          <div style="display:flex;gap:6px;margin-top:10px;">
+            <button class="danger btn-sm" style="flex:1;" onclick="stopSession('${escapeHtml(s.id)}')">🛑 Stop Session</button>
+            <button class="outline btn-sm" onclick='showJsonModal("Session: ${escapeHtml(s.id)}", ${JSON.stringify(s).replace(/'/g, "&#39;")})'>JSON</button>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
   function renderSessions() {
+    renderLiveSessions();
     const tbody = document.getElementById("sessionsTableBody");
     if (!sessionsData.length) {
       tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No sessions found for this connection profile.</td></tr>';
@@ -2018,7 +2100,7 @@
     }
 
     tbody.innerHTML = sessionsData.map(s => {
-      const isAct = s.status === "ACTIVE";
+      const isAct = isLiveSession(s);
       const badgeCls = isAct ? "ok" : s.status === "COMPLETED" ? "neutral" : "info";
       const costStr = s.total_cost?.incl_vat !== undefined && s.total_cost?.incl_vat !== null
         ? `${s.currency || "EUR"} ${Number(s.total_cost.incl_vat).toFixed(2)}`
@@ -2121,6 +2203,7 @@
       setTimeout(() => {
         closeModal("startSessionModal");
         loadStoredSessions();
+        loadStoredLocations();
       }, 1500);
     } catch (err) {
       showBanner("error", err.message);
@@ -2147,6 +2230,8 @@
 
       showBanner("success", `STOP_SESSION sent. Result: ${data.commandResponse?.result || "OK"}`);
       await loadStoredSessions();
+      await loadStoredLocations();
+      if (document.getElementById("locationDetailModal")?.classList.contains("active") || currentDetailLocId) renderLocationDetailEvses();
     } catch (err) {
       showBanner("error", err.message);
     }
@@ -2167,6 +2252,15 @@
   document.getElementById("pullLocationsBtn").addEventListener("click", pullLocations);
   document.getElementById("pullTariffsBtn").addEventListener("click", pullTariffs);
   document.getElementById("btnRefreshSessions").addEventListener("click", loadStoredSessions);
+  setInterval(() => {
+    const auto = document.getElementById("liveAutoRefresh");
+    if (!currentProfileId || (auto && !auto.checked)) return;
+    loadStoredSessions();
+    loadStoredLocations();
+  }, 10000);
+  setInterval(() => {
+    if (sessionsData.some(isLiveSession)) renderLiveSessions();
+  }, 1000);
   document.getElementById("btnRefreshCdrs").addEventListener("click", loadStoredCdrs);
 
   document.getElementById("locationSearchInput").addEventListener("input", renderLocations);

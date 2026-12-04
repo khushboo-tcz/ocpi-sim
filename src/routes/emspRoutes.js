@@ -143,35 +143,146 @@ router.patch("/locations/:country_code/:party_id/:location_id", validateEmspAuth
 
 // PUT /locations/:country_code/:party_id/:location_id/:evse_uid
 router.put("/locations/:country_code/:party_id/:location_id/:evse_uid", validateEmspAuth, async (req, res) => {
-  const { country_code, party_id, location_id, evse_uid } = req.params;
+  const { evse_uid } = req.params;
   const evseData = req.body || {};
   evseData.uid = evse_uid;
-
-  if (getConnectionStatus() === "CONNECTED" && req.connectionProfileId) {
-    const loc = await OcpiEmspLocation.findOne({
-      connectionProfileId: req.connectionProfileId,
-      country_code: country_code.toUpperCase(),
-      party_id: party_id.toUpperCase(),
-      id: location_id,
-    });
-    if (loc) {
-      if (!Array.isArray(loc.evses)) loc.evses = [];
-      const idx = loc.evses.findIndex((e) => e.uid === evse_uid);
-      if (idx >= 0) loc.evses[idx] = evseData;
-      else loc.evses.push(evseData);
-      loc.last_updated = new Date().toISOString();
-      await loc.save();
-    }
+  try {
+    await mutateEvse(req, { replace: true });
+  } catch (err) {
+    return res.status(500).json(ocpiResponse(null, 3000, err.message));
   }
-
-  let memLoc = memoryLocations.get(location_id) || { id: location_id, evses: [] };
-  if (!Array.isArray(memLoc.evses)) memLoc.evses = [];
-  const idx = memLoc.evses.findIndex((e) => e.uid === evse_uid);
-  if (idx >= 0) memLoc.evses[idx] = evseData;
-  else memLoc.evses.push(evseData);
-  memoryLocations.set(location_id, memLoc);
-
   return res.json(ocpiResponse(null, 1000, "EVSE saved by eMSP"));
+});
+
+/* ---- EVSE / Connector level helpers (GET / PATCH / PUT) ---- */
+async function loadEmspLocation(req) {
+  const { country_code, party_id, location_id } = req.params;
+  if (getConnectionStatus() !== "CONNECTED" || !req.connectionProfileId) return null;
+  return OcpiEmspLocation.findOne({
+    connectionProfileId: req.connectionProfileId,
+    country_code: country_code.toUpperCase(),
+    party_id: party_id.toUpperCase(),
+    id: location_id,
+  });
+}
+
+function applyEvseMutation(container, evseUid, connectorId, updates, replace) {
+  if (!container) return false;
+  if (!Array.isArray(container.evses)) container.evses = [];
+  let evse = container.evses.find((e) => e && e.uid === evseUid);
+  if (!evse) {
+    if (connectorId) return false;
+    evse = { uid: evseUid, connectors: [] };
+    container.evses.push(evse);
+  }
+  if (connectorId) {
+    if (!Array.isArray(evse.connectors)) evse.connectors = [];
+    const cIdx = evse.connectors.findIndex((c) => c && String(c.id) === String(connectorId));
+    const base = cIdx >= 0 && !replace ? evse.connectors[cIdx] : {};
+    const next = { ...base, ...updates, id: connectorId };
+    if (cIdx >= 0) evse.connectors[cIdx] = next;
+    else evse.connectors.push(next);
+  } else {
+    const idx = container.evses.indexOf(evse);
+    container.evses[idx] = replace ? { ...updates, uid: evseUid } : { ...evse, ...updates, uid: evseUid };
+  }
+  return true;
+}
+
+async function mutateEvse(req, { connectorId = null, replace = false }) {
+  const { location_id, evse_uid } = req.params;
+  const updates = { ...(req.body || {}) };
+  if (!updates.last_updated) updates.last_updated = new Date().toISOString();
+
+  let found = false;
+  const loc = await loadEmspLocation(req);
+  if (loc) {
+    const evses = JSON.parse(JSON.stringify(loc.evses || []));
+    const holder = { evses };
+    found = applyEvseMutation(holder, evse_uid, connectorId, updates, replace) || found;
+    loc.evses = holder.evses;
+    loc.markModified("evses");
+    if (loc.rawPayload) {
+      const raw = JSON.parse(JSON.stringify(loc.rawPayload));
+      applyEvseMutation(raw, evse_uid, connectorId, updates, replace);
+      raw.last_updated = updates.last_updated;
+      loc.rawPayload = raw;
+      loc.markModified("rawPayload");
+    }
+    loc.last_updated = updates.last_updated;
+    await loc.save();
+  }
+  const memLoc = memoryLocations.get(location_id);
+  if (memLoc) {
+    found = applyEvseMutation(memLoc, evse_uid, connectorId, updates, replace) || found;
+    memoryLocations.set(location_id, memLoc);
+  }
+  return found;
+}
+
+async function findEvse(req) {
+  const { location_id, evse_uid } = req.params;
+  const loc = (await loadEmspLocation(req)) || memoryLocations.get(location_id);
+  if (!loc) return null;
+  const src = loc.rawPayload?.evses || loc.evses || [];
+  return src.find((e) => e && e.uid === evse_uid) || null;
+}
+
+// GET /locations/:cc/:pid/:location_id/:evse_uid
+router.get("/locations/:country_code/:party_id/:location_id/:evse_uid", validateEmspAuth, async (req, res) => {
+  try {
+    const evse = await findEvse(req);
+    if (!evse) return res.json(ocpiResponse(null, 2003, `Unknown EVSE: ${req.params.evse_uid}`));
+    return res.json(ocpiResponse(evse));
+  } catch (err) {
+    return res.status(500).json(ocpiResponse(null, 3000, err.message));
+  }
+});
+
+// PATCH /locations/:cc/:pid/:location_id/:evse_uid (e.g. status change AVAILABLE -> CHARGING)
+router.patch("/locations/:country_code/:party_id/:location_id/:evse_uid", validateEmspAuth, async (req, res) => {
+  try {
+    const ok = await mutateEvse(req, {});
+    log(`eMSP received EVSE PATCH: ${req.params.location_id}/${req.params.evse_uid}`, req.body);
+    if (!ok) return res.json(ocpiResponse(null, 2003, `Unknown Location/EVSE: ${req.params.location_id}/${req.params.evse_uid}`));
+    return res.json(ocpiResponse(null, 1000, "EVSE patched by eMSP"));
+  } catch (err) {
+    return res.status(500).json(ocpiResponse(null, 3000, err.message));
+  }
+});
+
+// GET /locations/:cc/:pid/:location_id/:evse_uid/:connector_id
+router.get("/locations/:country_code/:party_id/:location_id/:evse_uid/:connector_id", validateEmspAuth, async (req, res) => {
+  try {
+    const evse = await findEvse(req);
+    const conn = (evse?.connectors || []).find((c) => String(c.id) === String(req.params.connector_id));
+    if (!conn) return res.json(ocpiResponse(null, 2003, `Unknown Connector: ${req.params.connector_id}`));
+    return res.json(ocpiResponse(conn));
+  } catch (err) {
+    return res.status(500).json(ocpiResponse(null, 3000, err.message));
+  }
+});
+
+// PUT /locations/:cc/:pid/:location_id/:evse_uid/:connector_id
+router.put("/locations/:country_code/:party_id/:location_id/:evse_uid/:connector_id", validateEmspAuth, async (req, res) => {
+  try {
+    const ok = await mutateEvse(req, { connectorId: req.params.connector_id, replace: true });
+    if (!ok) return res.json(ocpiResponse(null, 2003, `Unknown Location/EVSE: ${req.params.location_id}/${req.params.evse_uid}`));
+    return res.json(ocpiResponse(null, 1000, "Connector saved by eMSP"));
+  } catch (err) {
+    return res.status(500).json(ocpiResponse(null, 3000, err.message));
+  }
+});
+
+// PATCH /locations/:cc/:pid/:location_id/:evse_uid/:connector_id
+router.patch("/locations/:country_code/:party_id/:location_id/:evse_uid/:connector_id", validateEmspAuth, async (req, res) => {
+  try {
+    const ok = await mutateEvse(req, { connectorId: req.params.connector_id });
+    if (!ok) return res.json(ocpiResponse(null, 2003, `Unknown Location/EVSE/Connector`));
+    return res.json(ocpiResponse(null, 1000, "Connector patched by eMSP"));
+  } catch (err) {
+    return res.status(500).json(ocpiResponse(null, 3000, err.message));
+  }
 });
 
 /* -------------------------------------------------------------------------- */
