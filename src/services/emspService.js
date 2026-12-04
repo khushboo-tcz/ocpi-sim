@@ -87,7 +87,7 @@ async function resolveConnectionProfileByToken(tokenInHeader) {
     if (matchesActive) {
       if (state.activeProfileId && mongoose.isValidObjectId(state.activeProfileId)) {
         profile = await OcpiConnectionProfile.findById(state.activeProfileId);
-        if (profile) return profile;
+        if (profile && profile.simulatorRole === "EMSP") return profile;
       }
       profile = await OcpiConnectionProfile.findOne({ simulatorRole: "EMSP" }).sort({ updatedAt: -1 });
       if (profile) return profile;

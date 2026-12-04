@@ -872,9 +872,9 @@
   <!-- Connection Profile Switcher Bar -->
   <section class="profile-bar">
     <div class="profile-bar-left">
-      <span class="profile-select-label">Active CPO Connection:</span>
+      <span class="profile-select-label">Active eMSP Connection:</span>
       <select id="profileSwitcher" class="search-input" style="min-width: 280px; font-weight: 650;">
-        <option value="">Loading CPO connections…</option>
+        <option value="">Loading eMSP connections…</option>
       </select>
       <span id="connStatusBadge" class="badge dot ok">CONNECTED</span>
       <span id="profilePartyBadge" class="badge neutral">IN / CZS</span>
@@ -1466,21 +1466,36 @@
       const res = await fetch("/api/connections");
       if (!res.ok) throw new Error("Could not load connection profiles");
       const data = await res.json();
-      connectionsList = data.connections || [];
+      const allConnections = data.connections || [];
+      connectionsList = allConnections.filter(
+        c => String(c.simulatorRole || "").toUpperCase() === "EMSP"
+      );
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const paramProfileId = urlParams.get("profileId");
+      if (paramProfileId && !currentProfileId) {
+        currentProfileId = paramProfileId;
+      }
 
       const select = document.getElementById("profileSwitcher");
       select.innerHTML = "";
 
       if (!connectionsList.length) {
-        select.innerHTML = '<option value="">No CPO Connections (Click + New CPO Handshake)</option>';
+        currentProfileId = null;
+        select.innerHTML = '<option value="">No eMSP Connections (Create an eMSP Handshake first)</option>';
         return;
+      }
+
+      // Ensure selected profile is an EMSP connection; otherwise default to the first EMSP connection
+      if (!currentProfileId || !connectionsList.some(c => c.id === currentProfileId)) {
+        currentProfileId = connectionsList[0].id;
       }
 
       connectionsList.forEach(c => {
         const opt = document.createElement("option");
         opt.value = c.id;
         const rolePrefix = c.simulatorRole ? `[${c.simulatorRole}] ` : "";
-        opt.textContent = `${rolePrefix}${c.name || "CPO"} (${c.partnerParty || "Partner"}) · ${c.status}`;
+        opt.textContent = `${rolePrefix}${c.name || "eMSP"} (${c.partnerParty || "Partner"}) · ${c.status}`;
         if (c.id === currentProfileId) opt.selected = true;
         select.appendChild(opt);
       });
@@ -1508,13 +1523,8 @@
   // Load Status for Active Profile
   async function loadStatus() {
     try {
-      const urlParams = new URLSearchParams(window.location.search);
-      const paramProfileId = urlParams.get("profileId");
-      if (paramProfileId && !currentProfileId) {
-        currentProfileId = paramProfileId;
-      }
-      if (!currentProfileId && connectionsList.length > 0) {
-        currentProfileId = connectionsList[0].id;
+      if (!currentProfileId || !connectionsList.some(c => c.id === currentProfileId)) {
+        currentProfileId = connectionsList.length > 0 ? connectionsList[0].id : null;
       }
 
       if (!currentProfileId) {

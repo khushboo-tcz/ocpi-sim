@@ -985,6 +985,7 @@
 
             <div style="display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap;">
               <span style="font-size: 11.5px; color: var(--muted); align-self: center;">Quick Coords:</span>
+              <button type="button" class="btn btn-sm" id="btnUseMyLocation" onclick="useCurrentLocation()" title="Fetch your current latitude / longitude">📍 My Current Location</button>
               <button type="button" class="outline btn-sm" onclick="setCoordinates(12.9716, 77.5946, 'Bengaluru')">Bengaluru</button>
               <button type="button" class="outline btn-sm" onclick="setCoordinates(28.6139, 77.2090, 'New Delhi')">Delhi</button>
               <button type="button" class="outline btn-sm" onclick="setCoordinates(19.0760, 72.8777, 'Mumbai')">Mumbai</button>
@@ -1742,6 +1743,49 @@
       document.getElementById("locCity").value = city;
     }
     onFormChange();
+  }
+
+  // Fetch current device geolocation (falls back to approximate IP-based location)
+  async function useCurrentLocation() {
+    const btn = document.getElementById("btnUseMyLocation");
+    const oldText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "📍 Locating…";
+    const done = () => { btn.disabled = false; btn.textContent = oldText; };
+
+    const ipFallback = async (reason) => {
+      try {
+        const r = await fetch("https://ipapi.co/json/");
+        if (!r.ok) throw new Error("IP lookup failed");
+        const d = await r.json();
+        if (d.latitude == null || d.longitude == null) throw new Error("No coordinates in IP lookup");
+        setCoordinates(Number(d.latitude).toFixed(6), Number(d.longitude).toFixed(6), d.city || "");
+        showToast(`Approximate location set from IP (${d.city || "unknown city"}). ${reason}`);
+      } catch (e) {
+        showToast(`Could not fetch location: ${reason}`);
+      } finally {
+        done();
+      }
+    };
+
+    if (!("geolocation" in navigator)) return ipFallback("Browser does not support geolocation.");
+    if (!window.isSecureContext) {
+      return ipFallback("Precise GPS needs HTTPS or localhost.");
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        setCoordinates(latitude.toFixed(6), longitude.toFixed(6));
+        showToast(`Current location set (±${Math.round(accuracy)} m).`);
+        done();
+      },
+      (err) => {
+        const msg = err.code === 1 ? "Location permission denied." : err.code === 3 ? "Location request timed out." : "Location unavailable.";
+        ipFallback(msg);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
   }
 
   // EVSE & Connector Manipulation
