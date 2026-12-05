@@ -102,12 +102,12 @@ router.post("/handshake", async (req, res) => {
       return res.status(400).json({ status: "ERROR", error: "Partner Versions URL and bootstrap token are required." });
     }
 
-    const nextRole = role || simulator.role;
+    const nextRole = String(role || simulator.role || "EMSP").toUpperCase();
     const nextCountry = countryCode || simulator.countryCode;
     const nextParty = partyId || simulator.partyId;
 
-    if (!["CPO", "EMSP"].includes(nextRole)) {
-      return res.status(400).json({ status: "ERROR", error: "Role must be CPO or EMSP." });
+    if (!["CPO", "EMSP", "BOTH"].includes(nextRole)) {
+      return res.status(400).json({ status: "ERROR", error: "Role must be CPO, EMSP, or BOTH." });
     }
     if (!/^[A-Z]{2}$/.test(nextCountry)) {
       return res.status(400).json({ status: "ERROR", error: "Country code must be two uppercase letters." });
@@ -116,7 +116,8 @@ router.post("/handshake", async (req, res) => {
       return res.status(400).json({ status: "ERROR", error: "Party ID must be three uppercase letters." });
     }
 
-    simulator.role = nextRole;
+    const isBothRole = nextRole === "BOTH" || allowDualRole;
+    simulator.role = isBothRole ? "BOTH" : nextRole;
     simulator.countryCode = nextCountry;
     simulator.partyId = nextParty;
     simulator.businessName = businessName || simulator.businessName;
@@ -250,8 +251,8 @@ router.post("/handshake", async (req, res) => {
     const finalTokenFormat = useRawToken ? "RAW" : "BASE64";
     let activeProfileDoc = null;
 
-    if (allowDualRole && isDualRole) {
-      // User explicitly opted in to generate complementary profiles for both roles:
+    if (isBothRole) {
+      // Dual-role handshake: advertise both CPO & EMSP roles/endpoints and create profiles for both roles
       // 1. Profile for Simulator as EMSP (targets Partner CPO)
       const emspProfile = await persistHandshakeToDb({
         role: "EMSP",
@@ -278,8 +279,8 @@ router.post("/handshake", async (req, res) => {
         tokenHeaderFormat: finalTokenFormat,
       });
 
-      activeProfileDoc = simulator.role === "CPO" ? cpoProfile : emspProfile;
-      state.partnerLocationsUrl = simulator.role === "CPO" ? (locationsReceiverEp?.url || null) : (locationsSenderEp?.url || null);
+      activeProfileDoc = nextRole === "CPO" ? cpoProfile : emspProfile;
+      state.partnerLocationsUrl = nextRole === "CPO" ? (locationsReceiverEp?.url || null) : (locationsSenderEp?.url || null);
     } else {
       // Default: Strictly act only as the selected simulator role (creates exactly 1 connection profile)
       const targetRole = simulator.role;
@@ -317,22 +318,24 @@ router.post("/handshake", async (req, res) => {
       partnerLocationsUrl: state.partnerLocationsUrl,
     });
 
-    const redirectUrl = simulator.role === "EMSP"
-      ? `/emsp?profileId=${activeProfileDoc?._id || ""}`
-      : `/cpo?profileId=${activeProfileDoc?._id || ""}`;
+    const redirectUrl = nextRole === "BOTH"
+      ? "/"
+      : nextRole === "EMSP"
+        ? `/emsp?profileId=${activeProfileDoc?._id || ""}`
+        : `/cpo?profileId=${activeProfileDoc?._id || ""}`;
 
     return res.json({
       status: "CONNECTED",
       role: simulator.role,
       profileId: activeProfileDoc?._id ? String(activeProfileDoc._id) : null,
       isDualRole,
-      allowDualRole,
+      allowDualRole: isBothRole,
       redirectUrl,
       version: CONFIG.version,
       partnerRoles: state.partnerRoles,
       locationsEndpointAvailable: Boolean(state.partnerLocationsUrl),
-      message: (allowDualRole && isDualRole)
-        ? "Handshake successful! Dual-role support enabled: auto-created complementary profiles for both roles."
+      message: isBothRole
+        ? "Dual-role handshake successful! Sent both CPO & eMSP roles and endpoints, and created profiles for both roles."
         : "Credentials exchange completed successfully.",
     });
   } catch (error) {

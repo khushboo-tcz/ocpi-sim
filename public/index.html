@@ -1215,6 +1215,7 @@
             <select id="role">
               <option value="EMSP">eMSP (Connect to partner CPO)</option>
               <option value="CPO">CPO (Connect to partner eMSP)</option>
+              <option value="BOTH">Both — CPO + eMSP (Dual Role Handshake)</option>
             </select>
           </div>
           <div>
@@ -1922,6 +1923,26 @@
     document.getElementById("scrollToNewBtn").addEventListener("click", () => {
       switchHandshakeScreen("new");
     });
+
+    // Sync role dropdown <-> supportDualRole checkbox
+    const roleSelectEl = document.getElementById("role");
+    const dualRoleCheckbox = document.getElementById("supportDualRole");
+    if (roleSelectEl && dualRoleCheckbox) {
+      roleSelectEl.addEventListener("change", () => {
+        if (roleSelectEl.value === "BOTH") {
+          dualRoleCheckbox.checked = true;
+        } else {
+          dualRoleCheckbox.checked = false;
+        }
+      });
+      dualRoleCheckbox.addEventListener("change", () => {
+        if (dualRoleCheckbox.checked && roleSelectEl.value !== "BOTH") {
+          roleSelectEl.value = "BOTH";
+        } else if (!dualRoleCheckbox.checked && roleSelectEl.value === "BOTH") {
+          roleSelectEl.value = "EMSP";
+        }
+      });
+    }
 
     // Form submission
     const form = document.getElementById("handshakeForm");

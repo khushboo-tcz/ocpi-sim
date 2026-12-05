@@ -244,10 +244,27 @@ function getActiveSimulatorToken() {
   return state.bootstrapToken || CONFIG.inboundBootstrapToken;
 }
 
-function localRoles() {
+function localRoles(roleOverride = null) {
+  const effectiveRole = String(roleOverride || simulator.role || "CPO").toUpperCase();
+  if (effectiveRole === "BOTH") {
+    return [
+      {
+        role: "CPO",
+        party_id: simulator.partyId,
+        country_code: simulator.countryCode,
+        business_details: { name: simulator.businessName },
+      },
+      {
+        role: "EMSP",
+        party_id: simulator.partyId,
+        country_code: simulator.countryCode,
+        business_details: { name: simulator.businessName },
+      },
+    ];
+  }
   return [
     {
-      role: simulator.role,
+      role: effectiveRole,
       party_id: simulator.partyId,
       country_code: simulator.countryCode,
       business_details: { name: simulator.businessName },

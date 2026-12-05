@@ -225,49 +225,61 @@ router.post("/2.2.1/credentials", async (req, res) => {
         credentials.roles?.[0]?.business_details?.name ||
         credentials.roles?.[0]?.party_id ||
         "Partner";
-      const targetRole = simulator.role || "EMSP";
-      const connectionName = `${partnerName} (as ${targetRole === "EMSP" ? "eMSP ➔ Partner CPO" : "CPO ➔ Partner eMSP"})`;
+      const rolesToPersist = String(simulator.role || "EMSP").toUpperCase() === "BOTH"
+        ? ["EMSP", "CPO"]
+        : [String(simulator.role || "EMSP").toUpperCase()];
 
-      let profile = null;
-      if (state.activeProfileId && mongoose.isValidObjectId(state.activeProfileId)) {
-        profile = await OcpiConnectionProfile.findById(state.activeProfileId);
-      }
-      if (!profile && credentials.url) {
-        const cleanUrl = String(credentials.url).replace(/\/+$/, "");
-        profile = await OcpiConnectionProfile.findOne({
-          simulatorRole: targetRole,
-          remoteVersionsUrl: { $regex: new RegExp(`^${cleanUrl}/?$`, "i") },
-        });
-      }
-      if (!profile && Array.isArray(credentials.roles) && credentials.roles.length > 0) {
-        const firstRole = credentials.roles[0];
-        if (firstRole.country_code && firstRole.party_id) {
+      let lastSavedId = null;
+      for (const targetRole of rolesToPersist) {
+        const connectionName = `${partnerName} (as ${targetRole === "EMSP" ? "eMSP ➔ Partner CPO" : "CPO ➔ Partner eMSP"})`;
+
+        let profile = null;
+        if (rolesToPersist.length === 1 && state.activeProfileId && mongoose.isValidObjectId(state.activeProfileId)) {
+          const existingById = await OcpiConnectionProfile.findById(state.activeProfileId);
+          if (existingById && existingById.simulatorRole === targetRole) {
+            profile = existingById;
+          }
+        }
+        if (!profile && credentials.url) {
+          const cleanUrl = String(credentials.url).replace(/\/+$/, "");
           profile = await OcpiConnectionProfile.findOne({
             simulatorRole: targetRole,
-            "partnerRoles.country_code": firstRole.country_code,
-            "partnerRoles.party_id": firstRole.party_id,
+            remoteVersionsUrl: { $regex: new RegExp(`^${cleanUrl}/?$`, "i") },
           });
         }
-      }
-      if (!profile) {
-        profile = new OcpiConnectionProfile({
-          name: connectionName,
-          simulatorRole: targetRole,
-        });
-      }
+        if (!profile && Array.isArray(credentials.roles) && credentials.roles.length > 0) {
+          const firstRole = credentials.roles[0];
+          if (firstRole.country_code && firstRole.party_id) {
+            profile = await OcpiConnectionProfile.findOne({
+              simulatorRole: targetRole,
+              "partnerRoles.country_code": firstRole.country_code,
+              "partnerRoles.party_id": firstRole.party_id,
+            });
+          }
+        }
+        if (!profile) {
+          profile = new OcpiConnectionProfile({
+            name: connectionName,
+            simulatorRole: targetRole,
+          });
+        }
 
-      profile.name = connectionName;
-      profile.simulatorRole = targetRole;
-      profile.status = "CONNECTED";
-      profile.connectionMode = "HANDSHAKE";
-      profile.partnerRoles = credentials.roles;
-      profile.remoteToken = credentials.token;
-      profile.localToken = newLocalToken;
-      profile.remoteVersionsUrl = credentials.url;
-      profile.lastError = null;
-      profile.lastHandshakeAt = new Date();
-      await profile.save();
-      state.activeProfileId = String(profile._id);
+        profile.name = connectionName;
+        profile.simulatorRole = targetRole;
+        profile.status = "CONNECTED";
+        profile.connectionMode = "HANDSHAKE";
+        profile.partnerRoles = credentials.roles;
+        profile.remoteToken = credentials.token;
+        profile.localToken = newLocalToken;
+        profile.remoteVersionsUrl = credentials.url;
+        profile.lastError = null;
+        profile.lastHandshakeAt = new Date();
+        await profile.save();
+        lastSavedId = String(profile._id);
+      }
+      if (lastSavedId) {
+        state.activeProfileId = lastSavedId;
+      }
     } catch (dbErr) {
       console.error("[Credentials] Failed to persist new token to DB:", dbErr.message);
     }
