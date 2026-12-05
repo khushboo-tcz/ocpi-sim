@@ -380,23 +380,147 @@
       margin: 3px 0 0;
     }
 
+    /* View Switcher Tabs */
+    .view-tabs {
+      display: inline-flex;
+      gap: 6px;
+      background: #e2e8f0;
+      padding: 4px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+    }
+
+    .view-tab-btn {
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-size: 13.5px;
+      font-weight: 650;
+      padding: 8px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.15s ease;
+    }
+
+    .view-tab-btn:hover {
+      color: #0f172a;
+    }
+
+    .view-tab-btn.active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+    }
+
+    .view-tab-count {
+      background: #e2e8f0;
+      color: #334155;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .view-tab-btn.active .view-tab-count {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+
+    .detail-form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .detail-field {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+    }
+
+    .detail-field.full {
+      grid-column: 1 / -1;
+    }
+
+    .detail-field-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-bottom: 4px;
+    }
+
+    .detail-field-value {
+      font-size: 13px;
+      font-weight: 600;
+      color: #0f172a;
+      word-break: break-all;
+    }
+
     /* Handshake Connections Grid */
     .connections-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-      gap: 18px;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 16px;
     }
 
     .connection-card {
       background: white;
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 20px;
+      padding: 16px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      gap: 12px;
       transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
       box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    }
+
+    .card-compact-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: #64748b;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      gap: 8px;
+    }
+
+    .card-actions-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .btn-view-card {
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #1e293b;
+      font-size: 13px;
+      font-weight: 650;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn-view-card:hover {
+      background: #f1f5f9;
+      border-color: #94a3b8;
     }
 
     .connection-card:hover {
@@ -974,6 +1098,18 @@
       style="display: none; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px; font-size: 13.5px; font-weight: 600;">
     </div>
 
+    <!-- Screen Switcher: Handshake List vs New Handshake -->
+    <div class="view-tabs" role="tablist">
+      <button type="button" id="tabListBtn" class="view-tab-btn active" onclick="switchHandshakeScreen('list')">
+        🔗 Handshake Connections <span id="tabListCount" class="view-tab-count">0</span>
+      </button>
+      <button type="button" id="tabNewBtn" class="view-tab-btn" onclick="switchHandshakeScreen('new')">
+        ➕ New Handshake
+      </button>
+    </div>
+
+    <!-- SCREEN 1: HANDSHAKE LIST -->
+    <div id="handshakeListScreen">
     <!-- Top Stats -->
     <section class="stats-grid">
       <div class="stat-card">
@@ -1001,8 +1137,7 @@
             </svg>
             Active Handshake Connections
           </h2>
-          <div class="panel-subtitle">Select any handshake connection below to navigate to its role-specific dashboard
-            (eMSP or CPO)</div>
+          <div class="panel-subtitle">Click <strong>View</strong> on any card to inspect full credentials &amp; URLs, or open its role dashboard</div>
         </div>
         <div>
           <button id="scrollToNewBtn" class="btn-action emsp" style="width: auto; padding: 8px 14px; font-size: 13px;">
@@ -1019,6 +1154,39 @@
       </div>
     </section>
 
+    <!-- Danger Zone: Factory Reset / Clear All Data -->
+    <section class="panel"
+      style="border: 1px solid #fecdd3; background: #fff5f5; border-radius: 12px; padding: 22px; margin-top: 24px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px; color: #dc2626; font-size: 16px; font-weight: 750;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            Danger Zone · Factory Reset
+          </div>
+          <p style="margin: 4px 0 0; font-size: 13px; color: #7f1d1d;">
+            Permanently delete all connection profiles, CPO locations, tariffs, sessions, CDRs, tokens, and audit logs.
+          </p>
+        </div>
+        <button type="button" onclick="openClearAllModal()"
+          style="background: #dc2626; color: white; border: none; font-size: 13.5px; font-weight: 650; padding: 10px 18px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 2px 6px rgba(220, 38, 38, 0.25); transition: background 0.15s ease;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+          </svg>
+          Clear All Simulator Data
+        </button>
+      </div>
+    </section>
+    </div>
+
+    <!-- SCREEN 2: NEW HANDSHAKE -->
+    <div id="newHandshakeScreen" style="display: none;">
     <!-- Configure / Start New Handshake Form -->
     <section class="panel" id="newHandshakeSection">
       <div class="panel-header">
@@ -1032,6 +1200,11 @@
             Start New Credentials Handshake
           </h2>
           <div class="panel-subtitle">Initiate an OCPI 2.2.1 credentials exchange with a new partner</div>
+        </div>
+        <div>
+          <button type="button" class="btn-view-card" onclick="switchHandshakeScreen('list')">
+            ← Back to Handshakes
+          </button>
         </div>
       </div>
 
@@ -1100,41 +1273,35 @@
 
         <button id="connectButton" class="submit-btn" type="submit">Start Credentials Handshake</button>
         <p class="hint">Use a sandbox or UAT partner. Once the exchange completes, the connection will appear in the
-          handshake list above.</p>
+          Handshake Connections screen.</p>
       </form>
     </section>
-
-    <!-- Danger Zone: Factory Reset / Clear All Data -->
-    <section class="panel"
-      style="border: 1px solid #fecdd3; background: #fff5f5; border-radius: 12px; padding: 22px; margin-top: 24px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
-        <div>
-          <div style="display: flex; align-items: center; gap: 8px; color: #dc2626; font-size: 16px; font-weight: 750;">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-              <line x1="12" y1="9" x2="12" y2="13"></line>
-              <line x1="12" y1="17" x2="12.01" y2="17"></line>
-            </svg>
-            Danger Zone · Factory Reset
-          </div>
-          <p style="margin: 4px 0 0; font-size: 13px; color: #7f1d1d;">
-            Permanently delete all connection profiles, CPO locations, tariffs, sessions, CDRs, tokens, and audit logs.
-          </p>
-        </div>
-        <button type="button" onclick="openClearAllModal()"
-          style="background: #dc2626; color: white; border: none; font-size: 13.5px; font-weight: 650; padding: 10px 18px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 2px 6px rgba(220, 38, 38, 0.25); transition: background 0.15s ease;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 6 5 6 21 6"></polyline>
-            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-          </svg>
-          Clear All Simulator Data
-        </button>
-      </div>
-    </section>
+    </div>
   </main>
   </div>
+  </div>
+
+  <!-- Handshake Details Modal -->
+  <div id="handshakeDetailModal" class="modal-overlay" style="display: none;">
+    <div class="modal-box" style="max-width: 660px; width: 94%;">
+      <div class="modal-header">
+        <div>
+          <h3 id="detailModalTitle" style="margin: 0; font-size: 17px; font-weight: 750; color: #0f172a;">Handshake Details</h3>
+          <div id="detailModalSub" style="font-size: 12px; color: #64748b; margin-top: 2px;"></div>
+        </div>
+        <button type="button" class="btn-view-card" style="padding: 5px 10px;" onclick="closeHandshakeDetailModal()">✕</button>
+      </div>
+      <div class="modal-body" id="detailModalBody" style="max-height: 68vh; overflow-y: auto;"></div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <button type="button" id="detailModalDeleteBtn" class="btn-view-card" style="color: #dc2626; border-color: #fecaca;">
+          🗑 Delete Handshake
+        </button>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <button type="button" class="btn-view-card" onclick="closeHandshakeDetailModal()">Close</button>
+          <a id="detailModalOpenBtn" href="#" class="btn-action emsp" style="width: auto; padding: 9px 16px; font-size: 13px;">Open Dashboard →</a>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Clear All Data Confirmation Modal -->
@@ -1264,6 +1431,163 @@
       if (backdrop) backdrop.classList.toggle("open", isOpen);
     }
 
+    let connectionsCache = [];
+
+    function switchHandshakeScreen(screen) {
+      const listScreen = document.getElementById("handshakeListScreen");
+      const newScreen = document.getElementById("newHandshakeScreen");
+      const tabListBtn = document.getElementById("tabListBtn");
+      const tabNewBtn = document.getElementById("tabNewBtn");
+
+      if (screen === "new") {
+        listScreen.style.display = "none";
+        newScreen.style.display = "block";
+        tabListBtn.classList.remove("active");
+        tabNewBtn.classList.add("active");
+      } else {
+        listScreen.style.display = "block";
+        newScreen.style.display = "none";
+        tabListBtn.classList.add("active");
+        tabNewBtn.classList.remove("active");
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function openHandshakeDetailModal(id) {
+      const c = connectionsCache.find(item => String(item.id) === String(id));
+      if (!c) return;
+
+      const isEmsp = c.simulatorRole === "EMSP";
+      const roleBadgeClass = isEmsp ? "emsp" : "cpo";
+      const targetPartnerRole = c.targetPartnerRole || (isEmsp ? "CPO" : "EMSP");
+      const targetDashboard = isEmsp ? "eMSP Dashboard" : "CPO Dashboard";
+      const partnerDisplay = c.partnerParty || (c.partnerRoles?.[0] ? `${c.partnerRoles[0].country_code} / ${c.partnerRoles[0].party_id}` : "—");
+      const allRolesStr = c.allPartnerRoles && c.allPartnerRoles.length ? c.allPartnerRoles.join(", ") : (c.partnerRole || targetPartnerRole);
+      const timeStr = c.lastHandshakeAt ? new Date(c.lastHandshakeAt).toLocaleString() : "Recently";
+      const maskToken = (t) => t.length > 14 ? (t.slice(0, 6) + "••••••••" + t.slice(-4)) : t;
+
+      document.getElementById("detailModalTitle").textContent = c.name || "Handshake Details";
+      document.getElementById("detailModalSub").textContent = `${c.partnerName || "Partner"} (${partnerDisplay}) · ${c.status || "CONNECTED"}`;
+
+      const body = document.getElementById("detailModalBody");
+      body.innerHTML = `
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;">
+          <span class="badge ${roleBadgeClass}">Simulator: ${escapeHtml(c.simulatorRole)}</span>
+          <span class="badge neutral">Target Partner: ${escapeHtml(targetPartnerRole)}</span>
+          <span class="badge dot ${c.status === "CONNECTED" ? "ok" : "bad"}">${escapeHtml(c.status || "UNKNOWN")}</span>
+          ${c.isDualRolePartner ? `<span class="badge" style="background: #e0f2fe; color: #0369a1;">Dual-Role Partner (CPO + eMSP)</span>` : ""}
+        </div>
+
+        <div class="conn-role-desc ${roleBadgeClass}" style="margin-bottom: 14px;">
+          ${isEmsp ? `
+            <strong>Simulator Role: eMSP</strong> ➔ Connected to Partner's <strong>CPO</strong> service.<br>
+            <span style="font-size: 11.5px; opacity: 0.9;">Tests pulling CPO Locations &amp; Tariffs, sending START/STOP Commands, validating Tokens.</span>
+          ` : `
+            <strong>Simulator Role: CPO</strong> ➔ Connected to Partner's <strong>eMSP</strong> service.<br>
+            <span style="font-size: 11.5px; opacity: 0.9;">Tests publishing Locations &amp; Tariffs, pushing active Sessions &amp; CDRs, receiving Commands.</span>
+          `}
+        </div>
+
+        <div class="detail-form-grid">
+          <div class="detail-field">
+            <div class="detail-field-label">Partner Name</div>
+            <div class="detail-field-value">${escapeHtml(c.partnerName || "Partner")}</div>
+          </div>
+          <div class="detail-field">
+            <div class="detail-field-label">Partner Country / Party ID</div>
+            <div class="detail-field-value">${escapeHtml(partnerDisplay)}</div>
+          </div>
+          <div class="detail-field">
+            <div class="detail-field-label">Partner Roles</div>
+            <div class="detail-field-value">${escapeHtml(allRolesStr)}</div>
+          </div>
+          <div class="detail-field">
+            <div class="detail-field-label">Discovered Endpoints</div>
+            <div class="detail-field-value" style="color: #2458d3;">${c.endpointsCount || 0} Modules</div>
+          </div>
+          <div class="detail-field">
+            <div class="detail-field-label">Last Handshake</div>
+            <div class="detail-field-value">${escapeHtml(timeStr)}</div>
+          </div>
+          <div class="detail-field">
+            <div class="detail-field-label">Profile ID</div>
+            <div class="detail-field-value code-font" style="font-size: 11.5px;">${escapeHtml(c.id)}</div>
+          </div>
+
+          <div class="detail-field full">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <div class="detail-field-label" style="margin: 0;">Partner Versions URL</div>
+              ${c.remoteVersionsUrl ? `<button type="button" class="outline btn-sm" onclick="copyRawTokenText('${escapeJs(c.remoteVersionsUrl)}')">Copy</button>` : ""}
+            </div>
+            <div class="detail-field-value code-font" style="font-size: 12px;">${escapeHtml(c.remoteVersionsUrl || "—")}</div>
+          </div>
+
+          <div class="detail-field full">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <div class="detail-field-label" style="margin: 0;">${isEmsp ? "CPO Locations URL (Pull)" : "eMSP Locations URL (Push)"}</div>
+              ${c.partnerLocationsUrl ? `<button type="button" class="outline btn-sm" onclick="copyRawTokenText('${escapeJs(c.partnerLocationsUrl)}')">Copy</button>` : ""}
+            </div>
+            <div class="detail-field-value code-font" style="font-size: 12px;">${escapeHtml(c.partnerLocationsUrl || "—")}</div>
+          </div>
+
+          ${c.remoteToken ? `
+          <div class="detail-field full">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <div class="detail-field-label" style="margin: 0;">Remote Token (Outbound to Partner)</div>
+              <div style="display: flex; gap: 4px;">
+                <button type="button" class="outline btn-sm" onclick="toggleTokenView('detailRemoteToken', this)">👁 Show</button>
+                <button type="button" class="outline btn-sm" onclick="copyRawTokenText('${escapeJs(c.remoteToken)}')">Copy</button>
+              </div>
+            </div>
+            <div id="detailRemoteToken" class="detail-field-value code-font" style="font-size: 12px;" data-raw="${escapeHtml(c.remoteToken)}" data-masked="${escapeHtml(maskToken(c.remoteToken))}">
+              ${escapeHtml(maskToken(c.remoteToken))}
+            </div>
+          </div>
+          ` : ""}
+
+          ${c.localToken ? `
+          <div class="detail-field full">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <div class="detail-field-label" style="margin: 0;">Inbound Token (Partner to Simulator)</div>
+              <div style="display: flex; gap: 4px;">
+                <button type="button" class="outline btn-sm" onclick="toggleTokenView('detailLocalToken', this)">👁 Show</button>
+                <button type="button" class="outline btn-sm" onclick="copyRawTokenText('${escapeJs(c.localToken)}')">Copy</button>
+              </div>
+            </div>
+            <div id="detailLocalToken" class="detail-field-value code-font" style="font-size: 12px;" data-raw="${escapeHtml(c.localToken)}" data-masked="${escapeHtml(maskToken(c.localToken))}">
+              ${escapeHtml(maskToken(c.localToken))}
+            </div>
+          </div>
+          ` : ""}
+        </div>
+      `;
+
+      const openBtn = document.getElementById("detailModalOpenBtn");
+      openBtn.href = c.redirectUrl || (isEmsp ? "/emsp" : "/cpo");
+      openBtn.className = `btn-action ${roleBadgeClass}`;
+      openBtn.textContent = `Open ${targetDashboard} →`;
+
+      const delBtn = document.getElementById("detailModalDeleteBtn");
+      delBtn.onclick = () => {
+        closeHandshakeDetailModal();
+        promptDeleteHandshake(c.id, c.name || c.partnerName || "Handshake Connection");
+      };
+
+      document.getElementById("handshakeDetailModal").style.display = "flex";
+    }
+
+    function closeHandshakeDetailModal() {
+      const m = document.getElementById("handshakeDetailModal");
+      if (m) m.style.display = "none";
+    }
+
+    const detailModalOverlay = document.getElementById("handshakeDetailModal");
+    if (detailModalOverlay) {
+      detailModalOverlay.addEventListener("click", (e) => {
+        if (e.target.id === "handshakeDetailModal") closeHandshakeDetailModal();
+      });
+    }
+
     async function loadConnections() {
       const container = document.getElementById("connectionsList");
       try {
@@ -1271,9 +1595,11 @@
         if (!res.ok) throw new Error("Could not load connections (HTTP " + res.status + ")");
         const data = await res.json();
         const connections = data.connections || [];
+        connectionsCache = connections;
 
-        // Update stats
+        // Update stats & tab count
         document.getElementById("totalConnectionsStat").textContent = connections.length;
+        document.getElementById("tabListCount").textContent = connections.length;
         document.getElementById("emspConnectionsStat").textContent = connections.filter(c => c.simulatorRole === "EMSP").length;
         document.getElementById("cpoConnectionsStat").textContent = connections.filter(c => c.simulatorRole === "CPO").length;
 
@@ -1283,8 +1609,11 @@
               <div class="empty-icon">🔌</div>
               <p style="font-weight: 700; color: #1e293b; margin-bottom: 4px;">No handshake connections found</p>
               <p style="font-size: 13px; max-width: 440px; margin: 0 auto 16px;">
-                Complete the handshake form below or run <code>node scripts/seed-chargecloud.js</code> to populate your partner connection into MongoDB.
+                Start a new OCPI credentials handshake to connect with a partner CPO or eMSP.
               </p>
+              <button type="button" class="btn-action emsp" style="width: auto; display: inline-flex; padding: 9px 16px; font-size: 13px;" onclick="switchHandshakeScreen('new')">
+                + Start New Handshake
+              </button>
             </div>
           `;
           return;
@@ -1293,109 +1622,49 @@
         container.innerHTML = connections.map(c => {
           const isEmsp = c.simulatorRole === "EMSP";
           const roleBadgeClass = isEmsp ? "emsp" : "cpo";
-          const targetPartnerRole = c.targetPartnerRole || (isEmsp ? "CPO" : "EMSP");
-          const targetDashboard = isEmsp ? "eMSP Dashboard & Pull Data" : "CPO Dashboard & Push Data";
-          const btnClass = isEmsp ? "emsp" : "cpo";
-
-          const partnerDisplay = c.partnerParty || (c.partnerRoles?.[0] ? `${c.partnerRoles[0].country_code} / ${c.partnerRoles[0].party_id}` : "CCL / DE");
-          const endpointsCountText = `${c.endpointsCount || 0} Modules Discovered`;
-
-          const timeStr = c.lastHandshakeAt ? new Date(c.lastHandshakeAt).toLocaleString() : "Recently";
-          const dualRolePill = c.isDualRolePartner ? `<span class="badge" style="background: #e0f2fe; color: #0369a1; font-size: 11px;">Dual-Role Partner (CPO + eMSP)</span>` : "";
+          const targetLabel = isEmsp ? "eMSP" : "CPO";
+          const partnerDisplay = c.partnerParty || (c.partnerRoles?.[0] ? `${c.partnerRoles[0].country_code} / ${c.partnerRoles[0].party_id}` : "—");
+          const timeStr = c.lastHandshakeAt ? new Date(c.lastHandshakeAt).toLocaleDateString() : "Recently";
 
           return `
             <div class="connection-card" id="connCard-${c.id}">
               <div>
-                <div class="conn-top">
-                  <div>
-                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px;">
-                      <span class="badge ${roleBadgeClass}" style="font-size: 12px; padding: 4px 10px;">Simulator: ${c.simulatorRole}</span>
-                      <span class="badge neutral" style="font-size: 11.5px; padding: 4px 9px;">Target Partner: ${targetPartnerRole}</span>
-                      ${dualRolePill}
-                    </div>
-                    <h3 class="conn-name" style="margin: 2px 0 4px;">${escapeHtml(c.name || "Handshake Partner")}</h3>
-                    <div class="conn-party">
-                      Partner: <strong>${escapeHtml(c.partnerName || "Partner")}</strong> (${escapeHtml(partnerDisplay)})
-                      <span style="color: var(--muted); font-size: 11px; margin-left: 4px;">[${c.allPartnerRoles && c.allPartnerRoles.length ? escapeHtml(c.allPartnerRoles.join(', ')) : escapeHtml(c.partnerRole || targetPartnerRole)}]</span>
-                    </div>
+                <div class="conn-top" style="margin-bottom: 8px;">
+                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                    <span class="badge ${roleBadgeClass}" style="font-size: 11px; padding: 3px 9px;">${escapeHtml(c.simulatorRole)}</span>
+                    <span class="badge dot ${c.status === 'CONNECTED' ? 'ok' : 'bad'}" style="font-size: 11px; padding: 3px 9px;">${escapeHtml(c.status || "CONNECTED")}</span>
                   </div>
-                  <div style="display: flex; align-items: center; gap: 8px;">
-                    <div class="conn-badges">
-                      <span class="badge dot ${c.status === 'CONNECTED' ? 'ok' : 'bad'}">${c.status}</span>
-                    </div>
-                    <div class="menu-container">
-                      <button class="btn-menu-trigger" onclick="toggleCardMenu(event, '${c.id}')" title="Actions" aria-label="Connection actions">⋮</button>
-                      <div id="card-menu-${c.id}" class="card-dropdown-menu" style="display: none;">
-                        <button class="card-menu-item danger" onclick="promptDeleteHandshake('${c.id}', '${escapeJs(c.name || c.partnerName || "CPO Connection")}')">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-                          Delete Handshake
-                        </button>
-                      </div>
+                  <div class="menu-container">
+                    <button class="btn-menu-trigger" onclick="toggleCardMenu(event, '${c.id}')" title="Actions" aria-label="Connection actions">⋮</button>
+                    <div id="card-menu-${c.id}" class="card-dropdown-menu" style="display: none;">
+                      <button class="card-menu-item" onclick="openHandshakeDetailModal('${c.id}')">
+                        👁 View Details
+                      </button>
+                      <button class="card-menu-item danger" onclick="promptDeleteHandshake('${c.id}', '${escapeJs(c.name || c.partnerName || "Handshake Connection")}')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                        Delete Handshake
+                      </button>
                     </div>
                   </div>
                 </div>
 
-                <div class="conn-role-desc ${roleBadgeClass}">
-                  ${isEmsp ? `
-                    <strong>Simulator Role: eMSP</strong> ➔ Connected to Partner's <strong>CPO</strong> service.<br>
-                    <span style="font-size: 11px; opacity: 0.9;">Tests pulling CPO Locations &amp; Tariffs, sending START/STOP Commands, validating Tokens.</span>
-                  ` : `
-                    <strong>Simulator Role: CPO</strong> ➔ Connected to Partner's <strong>eMSP</strong> service.<br>
-                    <span style="font-size: 11px; opacity: 0.9;">Tests publishing Locations &amp; Tariffs, pushing active Sessions &amp; CDRs, receiving Commands.</span>
-                  `}
-                </div>
-
-                <div class="conn-details">
-                  <div class="conn-row">
-                    <span class="conn-label">Endpoints:</span>
-                    <span class="conn-val" style="color: #2458d3;">${endpointsCountText}</span>
-                  </div>
-                  <div class="conn-row">
-                    <span class="conn-label">Versions URL:</span>
-                    <span class="conn-val code-font">${escapeHtml(c.remoteVersionsUrl || "—")}</span>
-                  </div>
-                  <div class="conn-row">
-                    <span class="conn-label">${isEmsp ? "CPO Locations (Pull):" : "eMSP Locations (Push):"}</span>
-                    <span class="conn-val code-font">${escapeHtml(c.partnerLocationsUrl || "—")}</span>
-                  </div>
-                  <div class="conn-row">
-                    <span class="conn-label">Last Handshake:</span>
-                    <span class="conn-val">${timeStr}</span>
-                  </div>
-                  ${c.remoteToken ? `
-                  <div class="conn-row" style="align-items: flex-start; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border);">
-                    <span class="conn-label" style="white-space: nowrap;">Remote Token:</span>
-                    <span class="conn-val" style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 72%;">
-                      <span id="remoteTokenText-${c.id}" class="code-font" style="font-size: 11px; word-break: break-all; color: #1e293b;" data-raw="${escapeHtml(c.remoteToken)}" data-masked="${c.remoteToken.length > 14 ? escapeHtml(c.remoteToken.slice(0, 6) + "••••••••" + c.remoteToken.slice(-4)) : escapeHtml(c.remoteToken)}">
-                        ${c.remoteToken.length > 14 ? escapeHtml(c.remoteToken.slice(0, 6) + "••••••••" + c.remoteToken.slice(-4)) : escapeHtml(c.remoteToken)}
-                      </span>
-                      <div style="display: flex; gap: 4px;">
-                        <button type="button" class="outline btn-sm" onclick="toggleTokenView('remoteTokenText-${c.id}', this)">👁 Show</button>
-                        <button type="button" class="outline btn-sm" onclick="copyRawTokenText('${escapeHtml(c.remoteToken)}')">Copy</button>
-                      </div>
-                    </span>
-                  </div>
-                  ` : ""}
-                  ${c.localToken ? `
-                  <div class="conn-row" style="align-items: flex-start; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border);">
-                    <span class="conn-label" style="white-space: nowrap;">Inbound Token:</span>
-                    <span class="conn-val" style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 72%;">
-                      <span id="localTokenText-${c.id}" class="code-font" style="font-size: 11px; word-break: break-all; color: #1e293b;" data-raw="${escapeHtml(c.localToken)}" data-masked="${c.localToken.length > 14 ? escapeHtml(c.localToken.slice(0, 6) + "••••••••" + c.localToken.slice(-4)) : escapeHtml(c.localToken)}">
-                        ${c.localToken.length > 14 ? escapeHtml(c.localToken.slice(0, 6) + "••••••••" + c.localToken.slice(-4)) : escapeHtml(c.localToken)}
-                      </span>
-                      <div style="display: flex; gap: 4px;">
-                        <button type="button" class="outline btn-sm" onclick="toggleTokenView('localTokenText-${c.id}', this)">👁 Show</button>
-                        <button type="button" class="outline btn-sm" onclick="copyRawTokenText('${escapeHtml(c.localToken)}')">Copy</button>
-                      </div>
-                    </span>
-                  </div>
-                  ` : ""}
+                <h3 class="conn-name" style="font-size: 15px; margin: 0 0 4px;">${escapeHtml(c.name || "Handshake Partner")}</h3>
+                <div class="conn-party" style="font-size: 12.5px;">
+                  ${escapeHtml(c.partnerName || "Partner")} · <strong>${escapeHtml(partnerDisplay)}</strong>
                 </div>
               </div>
 
-              <div>
-                <a href="${c.redirectUrl}" class="btn-action ${btnClass}">
-                  Open ${targetDashboard} →
+              <div class="card-compact-meta">
+                <span><strong style="color: #2458d3;">${c.endpointsCount || 0}</strong> Modules</span>
+                <span>${escapeHtml(timeStr)}</span>
+              </div>
+
+              <div class="card-actions-row">
+                <button type="button" class="btn-view-card" onclick="openHandshakeDetailModal('${c.id}')">
+                  👁 View
+                </button>
+                <a href="${c.redirectUrl}" class="btn-action ${roleBadgeClass}" style="flex: 1; padding: 9px 12px; font-size: 13px;">
+                  Open ${targetLabel} →
                 </a>
               </div>
             </div>
@@ -1649,9 +1918,9 @@
       });
     }
 
-    // Scroll button
+    // Switch to New Handshake screen
     document.getElementById("scrollToNewBtn").addEventListener("click", () => {
-      document.getElementById("newHandshakeSection").scrollIntoView({ behavior: "smooth" });
+      switchHandshakeScreen("new");
     });
 
     // Form submission
@@ -1685,6 +1954,7 @@
           window.location.href = result.redirectUrl;
         } else {
           alert(result.message || result.error || "Handshake completed.");
+          if (response.ok) switchHandshakeScreen("list");
           loadConnections();
         }
       } catch (error) {
