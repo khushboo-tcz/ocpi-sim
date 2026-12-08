@@ -350,7 +350,7 @@ function getRequiredPageForPath(pathname) {
  */
 function getRequiredPagesForApi(pathname) {
   const p = String(pathname || "").toLowerCase();
-  if (p.startsWith("/api/admin/users")) return ["SUPER_ADMIN_ONLY"];
+  if (p.startsWith("/api/admin/users") || p.startsWith("/api/admin/retention")) return ["SUPER_ADMIN_ONLY"];
   if (p.startsWith("/api/emsp/")) return ["emsp"];
   if (p.startsWith("/api/cpo/locations")) return ["cpo-locations", "cpo"];
   if (p.startsWith("/api/cpo/") || p.startsWith("/api/simulation/")) return ["cpo", "cpo-locations"];

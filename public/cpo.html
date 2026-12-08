@@ -2422,23 +2422,23 @@
       });
 
       tbody.querySelectorAll("button[data-cpo-close-sid]").forEach(btn => {
-      btn.addEventListener("click", async () => {
-        const sid = btn.dataset.cpoCloseSid;
-        if (!confirm(`Close active CPO session '${sid}' and mark it COMPLETED?`)) return;
-        btn.disabled = true;
-        try {
-          const res = await fetch(`/api/cpo/sessions/${encodeURIComponent(sid)}/close`, { method: "POST" });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "Failed to close session");
-          await loadCpoSessions();
-          await loadSimulationState();
-        } catch (err) {
-          alert("Error closing session: " + err.message);
-          btn.disabled = false;
-        }
+        btn.addEventListener("click", async () => {
+          const sid = btn.dataset.cpoCloseSid;
+          if (!confirm(`Close active CPO session '${sid}' and mark it COMPLETED?`)) return;
+          btn.disabled = true;
+          try {
+            const res = await fetch(`/api/cpo/sessions/${encodeURIComponent(sid)}/close`, { method: "POST" });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "Failed to close session");
+            await loadCpoSessions();
+            await loadSimulationState();
+          } catch (err) {
+            alert("Error closing session: " + err.message);
+            btn.disabled = false;
+          }
+        });
       });
-    });
-  }
+    }
 
     function renderCpoCdrsTable() {
       const tbody = document.getElementById("cpoCdrsTableBody");

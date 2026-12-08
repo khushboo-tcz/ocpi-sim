@@ -76,6 +76,12 @@ const {
   cleanHeadersForHttp,
 } = require("../services/sessionSimulationService");
 const { getMemoryLogs, clearMemoryLogs } = require("../services/logger");
+const {
+  getRetentionConfig,
+  updateRetentionConfig,
+  computeNextRunAt,
+  runRetentionCleanup,
+} = require("../services/retentionScheduler");
 
 /* -------------------------------------------------------------------------- */
 /* MULTI-TENANT OWNERSHIP & QUOTA HELPERS                                     */
@@ -2586,6 +2592,97 @@ router.post("/simulation/reset", (req, res) => {
 /* -------------------------------------------------------------------------- */
 /* ADMIN OPERATIONS - FACTORY RESET / ERASE ALL SIMULATOR DATA               */
 /* -------------------------------------------------------------------------- */
+
+/* -------------------------------------------------------------------------- */
+/* SUPER ADMIN: DATA RETENTION & BACKGROUND CLEANUP SCHEDULER                 */
+/* -------------------------------------------------------------------------- */
+
+// GET /api/admin/retention - Fetch current retention policy & last run status
+router.get("/admin/retention", async (req, res) => {
+  if (!req.user?.isSuperAdmin) {
+    return res.status(403).json({ success: false, error: "Forbidden: Super Admin access required." });
+  }
+  try {
+    const config = await getRetentionConfig();
+    return res.json({
+      success: true,
+      config: {
+        mode: config.mode,
+        retentionDays: config.retentionDays,
+        includeHandshakes: Boolean(config.includeHandshakes),
+        dailyRunHour: config.dailyRunHour ?? 2,
+        lastRunAt: config.lastRunAt || null,
+        lastRunTrigger: config.lastRunTrigger || null,
+        lastRunMode: config.lastRunMode || null,
+        lastRunSummary: config.lastRunSummary || null,
+        nextRunAt: computeNextRunAt(config),
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: "Failed to load retention config: " + err.message });
+  }
+});
+
+// PUT /api/admin/retention - Update retention policy
+router.put("/admin/retention", async (req, res) => {
+  if (!req.user?.isSuperAdmin) {
+    return res.status(403).json({ success: false, error: "Forbidden: Super Admin access required." });
+  }
+  try {
+    const { mode, retentionDays, includeHandshakes, dailyRunHour } = req.body || {};
+    const updated = await updateRetentionConfig({ mode, retentionDays, includeHandshakes, dailyRunHour });
+    return res.json({
+      success: true,
+      message: "Data retention policy updated.",
+      config: {
+        mode: updated.mode,
+        retentionDays: updated.retentionDays,
+        includeHandshakes: Boolean(updated.includeHandshakes),
+        dailyRunHour: updated.dailyRunHour ?? 2,
+        lastRunAt: updated.lastRunAt || null,
+        lastRunTrigger: updated.lastRunTrigger || null,
+        lastRunMode: updated.lastRunMode || null,
+        lastRunSummary: updated.lastRunSummary || null,
+        nextRunAt: computeNextRunAt(updated),
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: "Failed to save retention config: " + err.message });
+  }
+});
+
+// POST /api/admin/retention/run - Manually trigger retention cleanup now
+router.post("/admin/retention/run", async (req, res) => {
+  if (!req.user?.isSuperAdmin) {
+    return res.status(403).json({ success: false, error: "Forbidden: Super Admin access required." });
+  }
+  try {
+    const { mode, retentionDays } = req.body || {};
+    const result = await runRetentionCleanup({
+      trigger: "MANUAL",
+      overrideMode: mode || null,
+      overrideDays: retentionDays !== undefined && retentionDays !== null ? Number(retentionDays) : null,
+    });
+    const config = await getRetentionConfig();
+    return res.json({
+      success: true,
+      result,
+      config: {
+        mode: config.mode,
+        retentionDays: config.retentionDays,
+        includeHandshakes: Boolean(config.includeHandshakes),
+        dailyRunHour: config.dailyRunHour ?? 2,
+        lastRunAt: config.lastRunAt || null,
+        lastRunTrigger: config.lastRunTrigger || null,
+        lastRunMode: config.lastRunMode || null,
+        lastRunSummary: config.lastRunSummary || null,
+        nextRunAt: computeNextRunAt(config),
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: "Manual cleanup failed: " + err.message });
+  }
+});
 
 // POST /api/admin/clear-all-data - Password-protected factory reset (Super Admin only)
 router.post("/admin/clear-all-data", async (req, res) => {

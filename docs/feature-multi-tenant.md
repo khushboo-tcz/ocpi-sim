@@ -94,6 +94,11 @@
   - **Traffic Logs (`/logs`):** Super Admin gets a **User (QA / Tenant)** filter dropdown to inspect all logs together or isolate a single user's traffic.
   - **User Management (`/users`):** Displays live utilization per user (`Handshakes`, `CPO Locations`, `Sessions`, `API Logs`, `Actions Today / Max`, `Self-create OK` vs. `Admin-assigned only`, and `Last Login`).
 
+- **Background Data Retention & Daily Cleanup Scheduler (`src/models/RetentionConfig.js`, `src/services/retentionScheduler.js`):**
+  - Persisted Super Admin retention policy with 3 modes: **`ALL_DATA`** (default: remove all operational data older than **7 days / 1 week**), **`LOGS_ONLY`** (remove traffic logs older than N days, or `0` to purge all logs), and **`NO_EXPIRY`** (disable auto-cleanup).
+  - Runs automatically **daily** in the background (configurable run hour, default `02:00`), with optional `includeHandshakes` toggle.
+  - Super Admin APIs (`GET /api/admin/retention`, `PUT /api/admin/retention`, `POST /api/admin/retention/run`) and UI panel on `/users` with **Save Policy**, **▶ Run Cleanup Now** (manual trigger), and **🗑 Remove All Logs Now** buttons plus Last Run / Next Daily Run status.
+
 ---
 
 ## 6. Files Changed

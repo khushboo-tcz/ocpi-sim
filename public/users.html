@@ -267,6 +267,51 @@
             </table>
           </div>
         </section>
+
+        <!-- Background Data Retention & Daily Cleanup Scheduler (Super Admin Only) -->
+        <section class="panel" style="margin-top: 22px;">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">🧹 Background Data Retention &amp; Cleanup Scheduler</h2>
+              <div class="panel-subtitle">Runs daily in the background to clean expired simulator data (default: 7 days / 1 week), or disable with No Expiry</div>
+            </div>
+            <span id="retStatusBadge" class="badge neutral">Loading…</span>
+          </div>
+
+          <div class="form-grid" style="margin-bottom: 14px;">
+            <div class="form-group">
+              <label for="retMode">Retention Policy Mode</label>
+              <select id="retMode" style="width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:13.5px;background:#fff;" onchange="syncRetentionModeUi()">
+                <option value="ALL_DATA">Remove All Data (Logs, Sessions, CDRs, Locations, Tariffs)</option>
+                <option value="LOGS_ONLY">Remove Traffic Logs Only</option>
+                <option value="NO_EXPIRY">No Expiry (Keep All Data Indefinitely)</option>
+              </select>
+            </div>
+            <div class="form-group" id="retDaysWrap">
+              <label for="retDays">Retention Period (Days · 0 = Purge All Immediately on Run)</label>
+              <input type="number" id="retDays" min="0" max="365" value="7">
+            </div>
+            <div class="form-group" id="retHourWrap">
+              <label for="retDailyHour">Daily Scheduled Run Hour (Server Local Time, 0–23)</label>
+              <input type="number" id="retDailyHour" min="0" max="23" value="2">
+            </div>
+            <div class="form-group" id="retIncludeHsWrap" style="display:flex;align-items:center;padding-top:22px;">
+              <label class="page-check">
+                <input type="checkbox" id="retIncludeHandshakes">
+                <span>Also expire old Handshake Connections (in All Data mode)</span>
+              </label>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:10px;border-top:1px solid var(--border);">
+            <div id="retMetaInfo" style="font-size:12px;color:#475569;">Loading scheduler status…</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn-outline" id="btnPurgeAllLogsNow" style="color:#dc2626;border-color:#fecaca;" onclick="triggerManualRetention(true)">🗑 Remove All Logs Now</button>
+              <button type="button" class="btn-outline" id="btnRunRetentionNow" onclick="triggerManualRetention(false)">▶ Run Cleanup Now</button>
+              <button type="button" class="btn" id="btnSaveRetention" onclick="saveRetentionPolicy()">💾 Save Policy</button>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -578,7 +623,117 @@
       }
     }
 
+    function syncRetentionModeUi() {
+      const mode = document.getElementById("retMode")?.value || "ALL_DATA";
+      const isNoExpiry = mode === "NO_EXPIRY";
+      const daysWrap = document.getElementById("retDaysWrap");
+      const hourWrap = document.getElementById("retHourWrap");
+      const hsWrap = document.getElementById("retIncludeHsWrap");
+      if (daysWrap) daysWrap.style.opacity = isNoExpiry ? "0.45" : "1";
+      if (hourWrap) hourWrap.style.opacity = isNoExpiry ? "0.45" : "1";
+      if (hsWrap) hsWrap.style.display = mode === "ALL_DATA" ? "flex" : "none";
+    }
+
+    function renderRetentionStatus(cfg) {
+      if (!cfg) return;
+      document.getElementById("retMode").value = cfg.mode || "ALL_DATA";
+      document.getElementById("retDays").value = cfg.retentionDays ?? 7;
+      document.getElementById("retDailyHour").value = cfg.dailyRunHour ?? 2;
+      document.getElementById("retIncludeHandshakes").checked = Boolean(cfg.includeHandshakes);
+      syncRetentionModeUi();
+
+      const badge = document.getElementById("retStatusBadge");
+      if (cfg.mode === "NO_EXPIRY") {
+        badge.className = "badge neutral";
+        badge.textContent = "NO EXPIRY (DISABLED)";
+      } else if (cfg.mode === "LOGS_ONLY") {
+        badge.className = "badge info";
+        badge.textContent = `LOGS ONLY · ${cfg.retentionDays}d`;
+      } else {
+        badge.className = "badge ok";
+        badge.textContent = `ALL DATA · ${cfg.retentionDays}d`;
+      }
+
+      const lastRunStr = cfg.lastRunAt
+        ? `${new Date(cfg.lastRunAt).toLocaleString()} (${cfg.lastRunTrigger || "AUTO"}, deleted ${cfg.lastRunSummary?.totalDeleted ?? 0})`
+        : "Never run yet";
+      const nextRunStr = cfg.nextRunAt ? new Date(cfg.nextRunAt).toLocaleString() : "Disabled (No Expiry)";
+      document.getElementById("retMetaInfo").innerHTML =
+        `<strong>Last Run:</strong> ${esc(lastRunStr)} &nbsp;·&nbsp; <strong>Next Daily Run:</strong> ${esc(nextRunStr)}`;
+    }
+
+    async function loadRetentionPolicy() {
+      try {
+        const res = await fetch("/api/admin/retention");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.config) renderRetentionStatus(data.config);
+      } catch (err) {
+        console.warn("loadRetentionPolicy error:", err);
+      }
+    }
+
+    async function saveRetentionPolicy() {
+      const btn = document.getElementById("btnSaveRetention");
+      btn.disabled = true;
+      try {
+        const payload = {
+          mode: document.getElementById("retMode").value,
+          retentionDays: Number(document.getElementById("retDays").value),
+          dailyRunHour: Number(document.getElementById("retDailyHour").value),
+          includeHandshakes: document.getElementById("retIncludeHandshakes").checked,
+        };
+        const res = await fetch("/api/admin/retention", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to save policy");
+        renderRetentionStatus(data.config);
+        showBanner("ok", data.message || "Retention policy saved.");
+      } catch (err) {
+        showBanner("bad", err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function triggerManualRetention(purgeAllLogsOnly = false) {
+      const mode = purgeAllLogsOnly ? "LOGS_ONLY" : document.getElementById("retMode").value;
+      const days = purgeAllLogsOnly ? 0 : Number(document.getElementById("retDays").value);
+      if (!purgeAllLogsOnly && mode === "NO_EXPIRY") {
+        showBanner("bad", "Retention mode is set to No Expiry. Switch to Logs Only or All Data first, or click 'Remove All Logs Now'.");
+        return;
+      }
+      const confirmMsg = purgeAllLogsOnly
+        ? "Permanently delete ALL traffic logs right now?"
+        : `Run manual cleanup now (${mode}, removing records older than ${days} day(s))?`;
+      if (!confirm(confirmMsg)) return;
+
+      const btn = document.getElementById(purgeAllLogsOnly ? "btnPurgeAllLogsNow" : "btnRunRetentionNow");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/admin/retention/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode, retentionDays: days }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Cleanup failed");
+        if (data.config) renderRetentionStatus(data.config);
+        const total = data.result?.totalDeleted ?? 0;
+        showBanner("ok", data.result?.skipped ? data.result.reason : `Manual cleanup finished: removed ${total} record(s).`);
+        loadUsers();
+      } catch (err) {
+        showBanner("bad", err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     loadUsers();
+    loadRetentionPolicy();
   </script>
 </body>
 </html>

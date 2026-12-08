@@ -13,6 +13,7 @@ const swaggerUi = require("swagger-ui-express");
 const { getSwaggerSpec } = require("./src/docs/swaggerSpec");
 const { connectDb, disconnectDb, getConnectionStatus } = require("./src/db/connection");
 const { runMultiTenantMigration } = require("./src/db/migration");
+const { startRetentionScheduler } = require("./src/services/retentionScheduler");
 const {
   CONFIG,
   simulator,
@@ -243,6 +244,7 @@ async function startServer() {
   await runMultiTenantMigration();
   await restoreStateFromDb();
   await ensureDefaultTariff();
+  startRetentionScheduler();
 
   return new Promise((resolve) => {
     serverInstance = app.listen(CONFIG.port, () => {
