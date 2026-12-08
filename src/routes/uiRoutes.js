@@ -48,6 +48,7 @@ const {
   persistHandshakeToDb,
   persistDirectLocationProfile,
   restoreStateFromDb,
+  registerPendingHandshakeToken,
   getActiveSimulatorToken,
   log,
 } = require("../services/simulatorState");
@@ -238,8 +239,11 @@ router.post("/handshake", async (req, res) => {
       return res.status(actionCheck.status || 403).json({ status: "ERROR", error: actionCheck.error });
     }
 
-    // Generate a unique per-handshake inbound token (Token C) for strict multi-user isolation
+    // Generate a unique per-handshake inbound token (Token C) and register it BEFORE calling partner
+    // so the partner's immediate callback to /ocpi/versions & /ocpi/2.2.1/details authenticates cleanly.
     const handshakeLocalToken = "SIM-" + crypto.randomUUID().replace(/-/g, "").toUpperCase();
+    registerPendingHandshakeToken(handshakeLocalToken, isBothRole ? "BOTH" : nextRole);
+    state.localToken = handshakeLocalToken;
 
     simulator.role = isBothRole ? "BOTH" : nextRole;
     simulator.countryCode = nextCountry;

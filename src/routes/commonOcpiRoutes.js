@@ -8,6 +8,8 @@ const {
   ocpiResponse,
   isAuthorized,
   localCredentials,
+  getPendingHandshakeToken,
+  extractTokenCandidates,
 } = require("../services/simulatorState");
 
 const crypto = require("node:crypto");
@@ -126,14 +128,15 @@ const validateVersionAuth = async (req, res, next) => {
     return res.status(200).json(ocpiResponse(null, 2001, "Authorization header required (Token <token>)"));
   }
 
+  const candidates = extractTokenCandidates(auth);
+  const pendingEntry = getPendingHandshakeToken(candidates);
+  if (pendingEntry) {
+    req.pendingHandshakeRole = pendingEntry.role;
+    return next();
+  }
+
   if (getConnectionStatus() === "CONNECTED") {
     try {
-      const raw = String(auth).trim().replace(/^Token\s+/i, "").replace(/^Bearer\s+/i, "").trim();
-      const candidates = [raw];
-      try {
-        const decoded = Buffer.from(raw, "base64").toString("utf8");
-        if (decoded && decoded !== raw && /^[\w\-.~:+/=]+$/.test(decoded)) candidates.push(decoded);
-      } catch (_) {}
       const profile = await OcpiConnectionProfile.findOne({
         $or: [{ localToken: { $in: candidates } }, { bootstrapToken: { $in: candidates } }],
       }).sort({ updatedAt: -1 });
@@ -189,7 +192,7 @@ router.get("/versions", validateVersionAuth, (req, res) => {
  * - eMSP: credentials + eMSP sender/receiver modules
  */
 router.get("/2.2.1/details", validateVersionAuth, async (req, res) => {
-  let effectiveRole = req.query.role || simulator.role;
+  let effectiveRole = req.query.role || req.pendingHandshakeRole || simulator.role;
 
   // If authenticated via a per-handshake token in MongoDB, check whether that token belongs to both CPO & EMSP profiles
   if (!req.query.role && req.connectionProfile?.localToken && getConnectionStatus() === "CONNECTED") {

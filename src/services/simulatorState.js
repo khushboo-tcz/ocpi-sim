@@ -640,6 +640,27 @@ async function restoreStateFromDb(profileId = null) {
 }
 
 // Authentication middleware for OCPI endpoints
+const pendingHandshakeTokens = new Map(); // token -> { role, expiresAt }
+
+function registerPendingHandshakeToken(token, role) {
+  if (!token) return;
+  const now = Date.now();
+  // Prune expired entries
+  for (const [k, v] of pendingHandshakeTokens.entries()) {
+    if (v.expiresAt < now) pendingHandshakeTokens.delete(k);
+  }
+  pendingHandshakeTokens.set(token, { role: String(role || "EMSP").toUpperCase(), expiresAt: now + 5 * 60 * 1000 });
+}
+
+function getPendingHandshakeToken(candidates = []) {
+  const now = Date.now();
+  for (const c of candidates) {
+    const entry = pendingHandshakeTokens.get(c);
+    if (entry && entry.expiresAt >= now) return entry;
+  }
+  return null;
+}
+
 function extractTokenCandidates(authHeader) {
   if (!authHeader) return [];
   const raw = String(authHeader).trim().replace(/^Token\s+/i, "").replace(/^Bearer\s+/i, "").trim();
@@ -732,6 +753,9 @@ module.exports = {
   persistDirectLocationProfile,
   restoreStateFromDb,
   validateOcpiAuth,
+  registerPendingHandshakeToken,
+  getPendingHandshakeToken,
+  extractTokenCandidates,
   getActiveSimulatorToken,
   encodeTokenForHeader,
 };
