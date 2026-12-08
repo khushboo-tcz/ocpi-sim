@@ -64,8 +64,12 @@ const ocpiTariffSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      unique: true,
       maxlength: 36,
+    },
+    userId: {
+      type: String,
+      default: "SUPER_ADMIN",
+      index: true,
     },
     currency: {
       type: String,
@@ -121,6 +125,6 @@ const ocpiTariffSchema = new mongoose.Schema(
   }
 );
 
-ocpiTariffSchema.index({ country_code: 1, party_id: 1, id: 1 }, { unique: true });
+ocpiTariffSchema.index({ userId: 1, country_code: 1, party_id: 1, id: 1 }, { unique: true });
 
 module.exports = mongoose.model("OcpiTariff", ocpiTariffSchema);

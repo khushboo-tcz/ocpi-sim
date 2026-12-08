@@ -272,6 +272,32 @@ async function performEmspHandshake({
   }
 
   // 4. Exchange credentials (EMSP registers with CPO)
+  simulator.role = supportDualRole ? "BOTH" : "EMSP";
+
+  const registrationRoles = supportDualRole
+    ? [
+        {
+          role: "EMSP",
+          party_id: cleanParty,
+          country_code: cleanCountry,
+          business_details: { name: businessName || "eMSP Participant" },
+        },
+        {
+          role: "CPO",
+          party_id: cleanParty,
+          country_code: cleanCountry,
+          business_details: { name: businessName || "eMSP Participant" },
+        },
+      ]
+    : [
+        {
+          role: "EMSP",
+          party_id: cleanParty,
+          country_code: cleanCountry,
+          business_details: { name: businessName || "eMSP Participant" },
+        },
+      ];
+
   const registrationToken = CONFIG.localToken || `emsp-token-${crypto.randomBytes(8).toString("hex")}`;
   const registrationResult = await trackedRequest(
     "POST",
@@ -283,14 +309,7 @@ async function performEmspHandshake({
     {
       token: registrationToken,
       url: `${CONFIG.baseUrl}/ocpi/versions`,
-      roles: [
-        {
-          role: "EMSP",
-          party_id: cleanParty,
-          country_code: cleanCountry,
-          business_details: { name: businessName || "eMSP Participant" },
-        },
-      ],
+      roles: registrationRoles,
     }
   );
 
@@ -334,6 +353,9 @@ async function performEmspHandshake({
   );
 
   profile.simulatorRole = "EMSP";
+  profile.simulatorCountryCode = cleanCountry;
+  profile.simulatorPartyId = cleanParty;
+  profile.simulatorBusinessName = businessName || simulator.businessName || "ChargeRoam";
   profile.connectionMode = "HANDSHAKE";
   profile.status = "CONNECTED";
   profile.partnerRoles = partnerRoles;

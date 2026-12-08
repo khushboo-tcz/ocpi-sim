@@ -16,6 +16,7 @@ const OcpiEmspTariff = require("../models/OcpiEmspTariff");
 const OcpiEmspLocation = require("../models/OcpiEmspLocation");
 const OcpiEmspSession = require("../models/OcpiEmspSession");
 const OcpiEmspCdr = require("../models/OcpiEmspCdr");
+const User = require("../models/User");
 const {
   performEmspHandshake,
   pullTariffsFromCpo,
@@ -76,6 +77,111 @@ const {
 const { getMemoryLogs, clearMemoryLogs } = require("../services/logger");
 
 /* -------------------------------------------------------------------------- */
+/* MULTI-TENANT OWNERSHIP & QUOTA HELPERS                                     */
+/* -------------------------------------------------------------------------- */
+function getReqUserId(req) {
+  return String(req.user?.id || "SUPER_ADMIN");
+}
+
+async function assertProfileOwned(req, profileId) {
+  if (!profileId || !mongoose.isValidObjectId(profileId)) return null;
+  const profile = await OcpiConnectionProfile.findById(profileId);
+  if (!profile) return null;
+  if (req.user?.isSuperAdmin) return profile;
+  const uid = getReqUserId(req);
+  const assigned = Array.isArray(profile.assignedUserIds) ? profile.assignedUserIds.map(String) : [];
+  if (String(profile.userId || "SUPER_ADMIN") === uid || assigned.includes(uid)) {
+    return profile;
+  }
+  return null;
+}
+
+function buildTenantVisibilityFilter(userId) {
+  return { $or: [{ userId }, { assignedUserIds: userId }] };
+}
+
+async function consumeUserAction(req, permissionKey, actionLabel) {
+  if (!req.user || req.user.isSuperAdmin) return { allowed: true };
+  if (permissionKey && req.user.permissions && req.user.permissions[permissionKey] === false) {
+    return {
+      allowed: false,
+      status: 403,
+      error: `Permission denied: Your account is not allowed to ${actionLabel}. Contact the Super Admin.`,
+    };
+  }
+  if (getConnectionStatus() !== "CONNECTED" || !mongoose.isValidObjectId(req.user.id)) {
+    return { allowed: true };
+  }
+  const maxPerDay = req.user.limits?.maxActionsPerDay ?? 100;
+  const today = new Date().toISOString().slice(0, 10);
+  const currentCount = req.user.actionStats?.date === today ? (req.user.actionStats?.count || 0) : 0;
+  if (maxPerDay > 0 && currentCount >= maxPerDay) {
+    return {
+      allowed: false,
+      status: 429,
+      error: `Daily action limit reached (${currentCount}/${maxPerDay} actions today). Contact the Super Admin to increase your limit.`,
+    };
+  }
+  if (req.user.actionStats?.date === today) {
+    await User.updateOne({ _id: req.user.id }, { $inc: { "actionStats.count": 1 } });
+  } else {
+    await User.updateOne({ _id: req.user.id }, { $set: { actionStats: { date: today, count: 1 } } });
+  }
+  return { allowed: true };
+}
+
+async function buildUserLookupMap() {
+  const map = new Map([["SUPER_ADMIN", { username: "Super Admin", displayName: "Super Admin" }]]);
+  if (getConnectionStatus() === "CONNECTED") {
+    const users = await User.find({}).select("username displayName").lean();
+    for (const u of users) {
+      map.set(String(u._id), { username: u.username, displayName: u.displayName || u.username });
+    }
+  }
+  return map;
+}
+
+async function checkHandshakeQuota(req, additionalCount = 1) {
+  if (!req.user || req.user.isSuperAdmin) return { allowed: true };
+  if (req.user.permissions?.canCreateHandshake === false) {
+    return {
+      allowed: false,
+      error: "Your account is not permitted to create new handshakes. Ask the Super Admin to assign a handshake to you.",
+    };
+  }
+  if (getConnectionStatus() !== "CONNECTED") return { allowed: true };
+  const maxAllowed = req.user.limits?.maxHandshakes ?? 2;
+  const currentCount = await OcpiConnectionProfile.countDocuments({ userId: getReqUserId(req) });
+  if (currentCount + additionalCount > maxAllowed) {
+    return {
+      allowed: false,
+      error: `Handshake limit reached (${currentCount}/${maxAllowed}). Contact the administrator to increase your quota.`,
+    };
+  }
+  return { allowed: true };
+}
+
+async function checkCpoLocationQuota(req) {
+  if (!req.user || req.user.isSuperAdmin) return { allowed: true };
+  if (req.user.permissions?.canCreateLocation === false) {
+    return {
+      allowed: false,
+      error: "Your account is not permitted to create new CPO locations. Ask the Super Admin to assign locations to you.",
+    };
+  }
+  if (getConnectionStatus() !== "CONNECTED") return { allowed: true };
+  const maxAllowed = req.user.limits?.maxCpoLocations ?? 5;
+  const currentCount = await OcpiLocation.countDocuments({ userId: getReqUserId(req) });
+  if (currentCount >= maxAllowed) {
+    return {
+      allowed: false,
+      error: `CPO Location limit reached (${currentCount}/${maxAllowed}). Contact the administrator to increase your quota.`,
+    };
+  }
+  return { allowed: true };
+}
+
+/* -------------------------------------------------------------------------- */
 /* HANDSHAKE & CONNECTIONS                                                    */
 /* -------------------------------------------------------------------------- */
 
@@ -117,6 +223,24 @@ router.post("/handshake", async (req, res) => {
     }
 
     const isBothRole = nextRole === "BOTH" || allowDualRole;
+    const requestedAssignTo = req.user?.isSuperAdmin && req.body?.assignToUserId ? String(req.body.assignToUserId).trim() : null;
+    const ownerId = requestedAssignTo && (requestedAssignTo === "SUPER_ADMIN" || mongoose.isValidObjectId(requestedAssignTo))
+      ? requestedAssignTo
+      : getReqUserId(req);
+
+    // Enforce per-user handshake permission, quota, and daily action limit
+    const quota = await checkHandshakeQuota(req, isBothRole ? 2 : 1);
+    if (!quota.allowed) {
+      return res.status(403).json({ status: "ERROR", error: quota.error });
+    }
+    const actionCheck = await consumeUserAction(req, "canCreateHandshake", "create handshakes");
+    if (!actionCheck.allowed) {
+      return res.status(actionCheck.status || 403).json({ status: "ERROR", error: actionCheck.error });
+    }
+
+    // Generate a unique per-handshake inbound token (Token C) for strict multi-user isolation
+    const handshakeLocalToken = "SIM-" + crypto.randomUUID().replace(/-/g, "").toUpperCase();
+
     simulator.role = isBothRole ? "BOTH" : nextRole;
     simulator.countryCode = nextCountry;
     simulator.partyId = nextParty;
@@ -202,9 +326,10 @@ router.post("/handshake", async (req, res) => {
       {
         headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
         timeout: 15000,
+        userId: ownerId,
       },
       {
-        token: CONFIG.localToken,
+        token: handshakeLocalToken,
         url: `${CONFIG.baseUrl}/ocpi/versions`,
         roles: localRoles(),
       }
@@ -255,7 +380,12 @@ router.post("/handshake", async (req, res) => {
       // Dual-role handshake: advertise both CPO & EMSP roles/endpoints and create profiles for both roles
       // 1. Profile for Simulator as EMSP (targets Partner CPO)
       const emspProfile = await persistHandshakeToDb({
+        userId: ownerId,
         role: "EMSP",
+        localToken: handshakeLocalToken,
+        simulatorCountryCode: nextCountry,
+        simulatorPartyId: nextParty,
+        simulatorBusinessName: simulator.businessName,
         connectionName: `${partnerName} (as eMSP ➔ Partner CPO)`,
         partnerRoles: remoteCredentials.roles,
         remoteToken: remoteCredentials.token,
@@ -268,7 +398,12 @@ router.post("/handshake", async (req, res) => {
 
       // 2. Profile for Simulator as CPO (targets Partner EMSP)
       const cpoProfile = await persistHandshakeToDb({
+        userId: ownerId,
         role: "CPO",
+        localToken: handshakeLocalToken,
+        simulatorCountryCode: nextCountry,
+        simulatorPartyId: nextParty,
+        simulatorBusinessName: simulator.businessName,
         connectionName: `${partnerName} (as CPO ➔ Partner eMSP)`,
         partnerRoles: remoteCredentials.roles,
         remoteToken: remoteCredentials.token,
@@ -288,8 +423,13 @@ router.post("/handshake", async (req, res) => {
       const connectionName = `${partnerName} (as ${targetRole === "EMSP" ? "eMSP ➔ Partner CPO" : "CPO ➔ Partner eMSP"})`;
 
       activeProfileDoc = await persistHandshakeToDb({
+        userId: ownerId,
         profileId: state.activeProfileId || null,
         role: targetRole,
+        localToken: handshakeLocalToken,
+        simulatorCountryCode: nextCountry,
+        simulatorPartyId: nextParty,
+        simulatorBusinessName: simulator.businessName,
         connectionName,
         partnerRoles: remoteCredentials.roles,
         remoteToken: remoteCredentials.token,
@@ -348,6 +488,82 @@ router.post("/handshake", async (req, res) => {
 
 // GET /api/status
 router.get("/status", async (req, res) => {
+  const ownerId = getReqUserId(req);
+  if (getConnectionStatus() === "CONNECTED") {
+    let profile = null;
+    if (req.query.profileId) {
+      profile = await assertProfileOwned(req, req.query.profileId);
+      if (!profile) {
+        return res.status(403).json({ status: "ERROR", error: "Forbidden: Connection profile not found or not owned by you." });
+      }
+    } else {
+      const q = { userId: ownerId };
+      if (req.query.role && ["EMSP", "CPO"].includes(String(req.query.role).toUpperCase())) {
+        q.simulatorRole = String(req.query.role).toUpperCase();
+      }
+      profile = await OcpiConnectionProfile.findOne(q).sort({ updatedAt: -1 });
+    }
+
+    if (!profile) {
+      return res.json({
+        status: "DISCONNECTED",
+        role: req.query.role ? String(req.query.role).toUpperCase() : "EMSP",
+        version: CONFIG.version,
+        countryCode: simulator.countryCode,
+        partyId: simulator.partyId,
+        businessName: simulator.businessName,
+        partnerRoles: [],
+        locationsEndpointAvailable: false,
+        partnerLocationsUrl: null,
+        remoteToken: null,
+        remoteTokenBase64: null,
+        remoteTokenHeader: null,
+        localToken: null,
+        bootstrapToken: CONFIG.inboundBootstrapToken,
+        activeSimulatorToken: CONFIG.inboundBootstrapToken,
+        activeSimulatorTokenBase64: encodeTokenForHeader(CONFIG.inboundBootstrapToken),
+        activeSimulatorHeader: `Token ${encodeTokenForHeader(CONFIG.inboundBootstrapToken)}`,
+        tokenPhase: "PRE_HANDSHAKE",
+        remoteVersionsUrl: null,
+        remoteCredentialsUrl: null,
+        partnerEndpoints: [],
+        lastError: null,
+        database: { status: getConnectionStatus(), provider: "MongoDB" },
+      });
+    }
+
+    const endpoints = await OcpiEndpoint.find({ profileId: profile._id }).lean();
+    const activeToken = (profile.status === "CONNECTED" && profile.localToken)
+      ? profile.localToken
+      : (profile.bootstrapToken || CONFIG.inboundBootstrapToken);
+
+    return res.json({
+      status: profile.status || "DISCONNECTED",
+      role: profile.simulatorRole || "EMSP",
+      profileId: String(profile._id),
+      version: CONFIG.version,
+      countryCode: profile.simulatorCountryCode || simulator.countryCode,
+      partyId: profile.simulatorPartyId || simulator.partyId,
+      businessName: profile.simulatorBusinessName || simulator.businessName,
+      partnerRoles: profile.partnerRoles || [],
+      locationsEndpointAvailable: Boolean(profile.partnerLocationsUrl),
+      partnerLocationsUrl: profile.partnerLocationsUrl || null,
+      remoteToken: profile.remoteToken || null,
+      remoteTokenBase64: profile.remoteToken ? encodeTokenForHeader(profile.remoteToken) : null,
+      remoteTokenHeader: profile.remoteToken ? `Token ${encodeTokenForHeader(profile.remoteToken)}` : null,
+      localToken: profile.localToken || null,
+      bootstrapToken: profile.bootstrapToken || CONFIG.inboundBootstrapToken,
+      activeSimulatorToken: activeToken,
+      activeSimulatorTokenBase64: encodeTokenForHeader(activeToken),
+      activeSimulatorHeader: `Token ${encodeTokenForHeader(activeToken)}`,
+      tokenPhase: profile.status === "CONNECTED" ? "POST_HANDSHAKE" : "PRE_HANDSHAKE",
+      remoteVersionsUrl: profile.remoteVersionsUrl || null,
+      remoteCredentialsUrl: profile.remoteCredentialsUrl || null,
+      partnerEndpoints: endpoints.map(({ identifier, role, url }) => ({ identifier, role, url })),
+      lastError: profile.lastError || null,
+      database: { status: getConnectionStatus(), provider: "MongoDB" },
+    });
+  }
   if (req.query.profileId) {
     await restoreStateFromDb(req.query.profileId);
   } else {
@@ -401,8 +617,19 @@ router.get("/connections", async (req, res) => {
       });
     }
 
-    const query = req.query.role ? { simulatorRole: String(req.query.role).toUpperCase() } : {};
+    const ownerId = getReqUserId(req);
+    const query = {};
+    if (req.user?.isSuperAdmin) {
+      const filterUser = req.query.userId ? String(req.query.userId).trim() : "ALL";
+      if (filterUser && filterUser !== "ALL") {
+        Object.assign(query, buildTenantVisibilityFilter(filterUser));
+      }
+    } else {
+      Object.assign(query, buildTenantVisibilityFilter(ownerId));
+    }
+    if (req.query.role) query.simulatorRole = String(req.query.role).toUpperCase();
     const profiles = await OcpiConnectionProfile.find(query).sort({ updatedAt: -1 }).lean();
+    const userMap = req.user?.isSuperAdmin ? await buildUserLookupMap() : new Map();
     const connections = [];
 
     for (const p of profiles) {
@@ -419,10 +646,27 @@ router.get("/connections", async (req, res) => {
         ? "Simulator acts as eMSP ➔ Interacting with Partner CPO (pull locations, tariffs, send commands)"
         : "Simulator acts as CPO ➔ Interacting with Partner eMSP (manage locations, push sessions & CDRs)";
 
+      const pUserId = String(p.userId || "SUPER_ADMIN");
+      const ownerInfo = userMap.get(pUserId) || { username: pUserId, displayName: pUserId };
+      const assignedIds = Array.isArray(p.assignedUserIds) ? p.assignedUserIds.map(String) : [];
+      const assignedUsernames = assignedIds.map((uid) => (userMap.get(uid)?.username || uid));
+
+      const simCountry = p.simulatorCountryCode || null;
+      const simParty = p.simulatorPartyId || null;
+
       connections.push({
         id: String(p._id),
+        userId: pUserId,
+        assignedUserIds: assignedIds,
+        assignedUsernames,
+        ownerUsername: ownerInfo.username,
+        ownerDisplayName: ownerInfo.displayName,
         name: p.name || `Partner (${role})`,
         simulatorRole: role,
+        simulatorCountryCode: simCountry,
+        simulatorPartyId: simParty,
+        simulatorParty: simCountry && simParty ? `${simCountry} / ${simParty}` : (simParty || null),
+        simulatorBusinessName: p.simulatorBusinessName || null,
         targetPartnerRole,
         allPartnerRoles,
         isDualRolePartner,
@@ -466,6 +710,10 @@ router.post("/connections/select", async (req, res) => {
     return res.status(400).json({ error: "profileId is required." });
   }
   try {
+    const owned = await assertProfileOwned(req, profileId);
+    if (!owned) {
+      return res.status(403).json({ error: "Forbidden: Connection profile not found or not owned by you." });
+    }
     await restoreStateFromDb(profileId);
     return res.json({
       success: true,
@@ -480,10 +728,114 @@ router.post("/connections/select", async (req, res) => {
   }
 });
 
+// PUT /api/connections/:id/identity - Update saved Simulator Country Code / Party ID / Business Name on a handshake
+router.put("/connections/:id/identity", async (req, res) => {
+  const { id } = req.params;
+  const owned = await assertProfileOwned(req, id);
+  if (!owned) {
+    return res.status(403).json({ success: false, error: "Forbidden: Connection profile not found or not accessible." });
+  }
+  const cc = String(req.body?.simulatorCountryCode || owned.simulatorCountryCode || "IN").trim().toUpperCase();
+  const pid = String(req.body?.simulatorPartyId || "").trim().toUpperCase();
+  const bname = req.body?.simulatorBusinessName !== undefined ? String(req.body.simulatorBusinessName).trim() : owned.simulatorBusinessName;
+  if (!/^[A-Z]{2}$/.test(cc)) {
+    return res.status(400).json({ success: false, error: "Country code must be 2 uppercase letters (e.g. IN)." });
+  }
+  if (!/^[A-Z0-9]{3}$/.test(pid)) {
+    return res.status(400).json({ success: false, error: "Party ID must be 3 uppercase alphanumeric characters (e.g. HUC, HUE, KAM, CZS)." });
+  }
+  try {
+    owned.simulatorCountryCode = cc;
+    owned.simulatorPartyId = pid;
+    if (bname) owned.simulatorBusinessName = bname;
+    await owned.save();
+    return res.json({
+      success: true,
+      message: `Updated Simulator Party ID to ${cc} / ${pid}.`,
+      simulatorCountryCode: cc,
+      simulatorPartyId: pid,
+      simulatorParty: `${cc} / ${pid}`,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: "Failed to update identity: " + err.message });
+  }
+});
+
+// PUT /api/connections/:id/assign - Super Admin assigns/shares a handshake with one or multiple users
+router.put("/connections/:id/assign", async (req, res) => {
+  if (!req.user?.isSuperAdmin) {
+    return res.status(403).json({ success: false, error: "Forbidden: Only Super Admin can assign handshakes." });
+  }
+  const { id } = req.params;
+  if (!mongoose.isValidObjectId(id)) {
+    return res.status(400).json({ success: false, error: "Invalid handshake profile ID." });
+  }
+  try {
+    const profile = await OcpiConnectionProfile.findById(id);
+    if (!profile) return res.status(404).json({ success: false, error: "Handshake connection not found." });
+
+    // Multi-user sharing mode: { assignedUserIds: [...] }
+    if (Array.isArray(req.body?.assignedUserIds)) {
+      const cleanIds = [...new Set(req.body.assignedUserIds.map(String).filter((uid) => mongoose.isValidObjectId(uid)))];
+      profile.assignedUserIds = cleanIds;
+      await profile.save();
+      return res.json({
+        success: true,
+        message: cleanIds.length
+          ? `Handshake '${profile.name}' shared with ${cleanIds.length} user(s).`
+          : `Cleared shared user assignments on '${profile.name}'.`,
+        profileId: String(profile._id),
+        assignedUserIds: cleanIds,
+      });
+    }
+
+    // Single-owner transfer mode (backward compatible): { userId }
+    const targetUserId = String(req.body?.userId || "").trim();
+    if (!targetUserId || (targetUserId !== "SUPER_ADMIN" && !mongoose.isValidObjectId(targetUserId))) {
+      return res.status(400).json({ success: false, error: "Valid assignedUserIds array or userId is required." });
+    }
+    let targetLabel = "Super Admin";
+    if (targetUserId !== "SUPER_ADMIN") {
+      const targetUser = await User.findById(targetUserId).lean();
+      if (!targetUser) return res.status(404).json({ success: false, error: "Target user not found." });
+      targetLabel = targetUser.displayName || targetUser.username;
+    }
+
+    profile.userId = targetUserId;
+    await profile.save();
+
+    await Promise.all([
+      OcpiEndpoint.updateMany({ profileId: profile._id }, { $set: { userId: targetUserId } }),
+      OcpiEmspLocation.updateMany({ connectionProfileId: profile._id }, { $set: { userId: targetUserId } }),
+      OcpiEmspTariff.updateMany({ connectionProfileId: profile._id }, { $set: { userId: targetUserId } }),
+      OcpiEmspSession.updateMany({ connectionProfileId: profile._id }, { $set: { userId: targetUserId } }),
+      OcpiEmspCdr.updateMany({ connectionProfileId: profile._id }, { $set: { userId: targetUserId } }),
+      OcpiApiLog.updateMany({ profileId: profile._id }, { $set: { userId: targetUserId } }),
+    ]);
+
+    return res.json({
+      success: true,
+      message: `Handshake '${profile.name}' assigned to ${targetLabel}.`,
+      profileId: String(profile._id),
+      userId: targetUserId,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: "Failed to assign handshake: " + err.message });
+  }
+});
+
 // DELETE /api/connections/:id - Delete a connection profile and scoped data
 router.delete("/connections/:id", async (req, res) => {
   const { id } = req.params;
   try {
+    const actionCheck = await consumeUserAction(req, "canDeleteHandshake", "delete handshakes");
+    if (!actionCheck.allowed) {
+      return res.status(actionCheck.status || 403).json({ error: actionCheck.error });
+    }
+    const owned = await assertProfileOwned(req, id);
+    if (!owned) {
+      return res.status(403).json({ error: "Forbidden: Connection profile not found or not owned by you." });
+    }
     const result = await deleteEmspHandshake(id);
     return res.json(result);
   } catch (err) {
@@ -496,6 +848,10 @@ router.delete("/connections/:id", async (req, res) => {
 router.delete("/emsp/handshake/:connectionProfileId", async (req, res) => {
   const { connectionProfileId } = req.params;
   try {
+    const owned = await assertProfileOwned(req, connectionProfileId);
+    if (!owned) {
+      return res.status(403).json({ error: "Forbidden: Connection profile not found or not owned by you." });
+    }
     const result = await deleteEmspHandshake(connectionProfileId);
     return res.json(result);
   } catch (err) {
@@ -507,6 +863,27 @@ router.delete("/emsp/handshake/:connectionProfileId", async (req, res) => {
 /* -------------------------------------------------------------------------- */
 /* eMSP CLIENT ACTIONS & DATA ACCESS                                          */
 /* -------------------------------------------------------------------------- */
+
+// Ownership + action permission guard for /emsp/* routes
+router.use("/emsp", async (req, res, next) => {
+  if (req.path === "/handshake" || req.path.startsWith("/handshake/")) return next();
+  const pid = req.body?.profileId || req.query?.profileId;
+  if (pid) {
+    const owned = await assertProfileOwned(req, pid);
+    if (!owned) {
+      return res.status(403).json({ error: "Forbidden: Connection profile not found or not assigned to you." });
+    }
+  }
+  if (req.method === "POST" && (req.path.endsWith("/locations/pull") || req.path.endsWith("/tariffs/pull"))) {
+    const check = await consumeUserAction(req, "canPullEmspData", "pull CPO locations/tariffs");
+    if (!check.allowed) return res.status(check.status || 403).json({ error: check.error });
+  }
+  if (req.method === "POST" && req.path.startsWith("/commands/")) {
+    const check = await consumeUserAction(req, "canRunCommands", "send START/STOP session commands");
+    if (!check.allowed) return res.status(check.status || 403).json({ error: check.error });
+  }
+  return next();
+});
 
 // POST /api/emsp/handshake - Dedicated EMSP Handshake endpoint
 router.post("/emsp/handshake", async (req, res) => {
@@ -523,7 +900,13 @@ router.post("/emsp/handshake", async (req, res) => {
       supportDualRole,
     } = req.body || {};
 
+    const quota = await checkHandshakeQuota(req, supportDualRole ? 2 : 1);
+    if (!quota.allowed) {
+      return res.status(403).json({ status: "ERROR", error: quota.error });
+    }
+
     const result = await performEmspHandshake({
+      userId: getReqUserId(req),
       profileId,
       connectionName,
       partnerVersionsUrl,
@@ -920,20 +1303,41 @@ router.get("/cpo/config", (req, res) => {
 // GET /api/cpo/locations
 router.get("/cpo/locations", async (req, res) => {
   try {
+    const ownerId = getReqUserId(req);
     let locations = [];
     const filter = {};
+    if (req.user?.isSuperAdmin) {
+      const filterUser = req.query.userId ? String(req.query.userId).trim() : "ALL";
+      if (filterUser && filterUser !== "ALL") {
+        Object.assign(filter, buildTenantVisibilityFilter(filterUser));
+      }
+    } else {
+      Object.assign(filter, buildTenantVisibilityFilter(ownerId));
+    }
     if (req.query.profileId && mongoose.isValidObjectId(req.query.profileId)) {
       filter.connectionProfileId = req.query.profileId;
     }
     if (getConnectionStatus() === "CONNECTED") {
+      const userMap = req.user?.isSuperAdmin ? await buildUserLookupMap() : new Map();
       const docs = await OcpiLocation.find(filter).sort({ updatedAt: -1 }).lean();
-      locations = docs.map((doc) => ({
-        ...toCleanOcpiLocation(doc),
-        connectionProfileId: doc.connectionProfileId ? String(doc.connectionProfileId) : null,
-        mongoId: doc._id.toString(),
-        createdAt: doc.createdAt,
-        updatedAt: doc.updatedAt,
-      }));
+      locations = docs.map((doc) => {
+        const uid = String(doc.userId || "SUPER_ADMIN");
+        const ownerInfo = userMap.get(uid) || { username: uid, displayName: uid };
+        const assignedIds = Array.isArray(doc.assignedUserIds) ? doc.assignedUserIds.map(String) : [];
+        const assignedUsernames = assignedIds.map((id) => (userMap.get(id)?.username || id));
+        return {
+          ...toCleanOcpiLocation(doc),
+          userId: uid,
+          assignedUserIds: assignedIds,
+          assignedUsernames,
+          ownerUsername: ownerInfo.username,
+          ownerDisplayName: ownerInfo.displayName,
+          connectionProfileId: doc.connectionProfileId ? String(doc.connectionProfileId) : null,
+          mongoId: doc._id.toString(),
+          createdAt: doc.createdAt,
+          updatedAt: doc.updatedAt,
+        };
+      });
     } else {
       locations = Array.from(memoryLocations.values()).map((loc) => ({
         ...toCleanOcpiLocation(loc),
@@ -950,10 +1354,11 @@ router.get("/cpo/locations", async (req, res) => {
 // GET /api/cpo/locations/:id
 router.get("/cpo/locations/:id", async (req, res) => {
   try {
+    const ownerId = getReqUserId(req);
     const { id } = req.params;
     let location = null;
     if (getConnectionStatus() === "CONNECTED") {
-      const doc = await OcpiLocation.findOne({ id }).lean();
+      const doc = await OcpiLocation.findOne({ userId: ownerId, id }).lean();
       if (doc) {
         location = {
           ...toCleanOcpiLocation(doc),
@@ -982,7 +1387,21 @@ router.get("/cpo/locations/:id", async (req, res) => {
 // POST /api/cpo/locations (create location)
 router.post(["/cpo/locations", "/api/cpo/locations"], async (req, res) => {
   try {
+    const requestedAssignTo = req.user?.isSuperAdmin && req.body?.assignToUserId ? String(req.body.assignToUserId).trim() : null;
+    const ownerId = requestedAssignTo && (requestedAssignTo === "SUPER_ADMIN" || mongoose.isValidObjectId(requestedAssignTo))
+      ? requestedAssignTo
+      : getReqUserId(req);
+    const locQuota = await checkCpoLocationQuota(req);
+    if (!locQuota.allowed) {
+      return res.status(403).json({ error: locQuota.error });
+    }
+    const actionCheck = await consumeUserAction(req, "canCreateLocation", "create CPO locations");
+    if (!actionCheck.allowed) {
+      return res.status(actionCheck.status || 403).json({ error: actionCheck.error });
+    }
     const payload = req.body || {};
+    delete payload.assignToUserId;
+    payload.userId = ownerId;
 
     // Normalize defaults before validation
     payload.country_code = (payload.country_code || simulator.countryCode || "IN").toUpperCase().trim();
@@ -1038,12 +1457,13 @@ router.post(["/cpo/locations", "/api/cpo/locations"], async (req, res) => {
     if (payload.inlineTariff && payload.inlineTariff.id) {
       try {
         const t = payload.inlineTariff;
+        t.userId = ownerId;
         t.country_code = payload.country_code;
         t.party_id = payload.party_id;
         t.last_updated = new Date().toISOString();
         t.price_summary = formatPriceSummary(t);
         if (getConnectionStatus() === "CONNECTED") {
-          await OcpiTariff.findOneAndUpdate({ id: t.id }, t, { upsert: true, new: true });
+          await OcpiTariff.findOneAndUpdate({ userId: ownerId, id: t.id }, t, { upsert: true, new: true });
         }
         memoryTariffs.set(t.id, t);
       } catch (tariffErr) {
@@ -1059,7 +1479,7 @@ router.post(["/cpo/locations", "/api/cpo/locations"], async (req, res) => {
     }
 
     if (getConnectionStatus() === "CONNECTED") {
-      const existing = await OcpiLocation.findOne({ id: payload.id });
+      const existing = await OcpiLocation.findOne({ userId: ownerId, id: payload.id });
       if (existing) {
         return res.status(409).json({ error: `Location with ID '${payload.id}' already exists.` });
       }
@@ -1085,8 +1505,10 @@ router.post(["/cpo/locations", "/api/cpo/locations"], async (req, res) => {
 // PUT /api/cpo/locations/:id (update location)
 router.put(["/cpo/locations/:id", "/api/cpo/locations/:id"], async (req, res) => {
   try {
+    const ownerId = getReqUserId(req);
     const { id } = req.params;
     const payload = req.body || {};
+    payload.userId = ownerId;
     payload.id = id;
     payload.last_updated = new Date().toISOString();
 
@@ -1118,7 +1540,7 @@ router.put(["/cpo/locations/:id", "/api/cpo/locations/:id"], async (req, res) =>
     }
 
     if (getConnectionStatus() === "CONNECTED") {
-      await OcpiLocation.findOneAndUpdate({ id }, payload, { upsert: true, new: true, runValidators: true });
+      await OcpiLocation.findOneAndUpdate({ userId: ownerId, id }, payload, { upsert: true, new: true, runValidators: true });
     }
     memoryLocations.set(id, JSON.parse(JSON.stringify(payload)));
 
@@ -1135,17 +1557,72 @@ router.put(["/cpo/locations/:id", "/api/cpo/locations/:id"], async (req, res) =>
   }
 });
 
+// PUT /api/cpo/locations/:id/assign - Super Admin assigns/shares a CPO location with one or multiple users
+router.put(["/cpo/locations/:id/assign", "/api/cpo/locations/:id/assign"], async (req, res) => {
+  if (!req.user?.isSuperAdmin) {
+    return res.status(403).json({ success: false, error: "Forbidden: Only Super Admin can assign CPO locations." });
+  }
+  const { id } = req.params;
+  try {
+    const query = mongoose.isValidObjectId(id) ? { $or: [{ _id: id }, { id }] } : { id };
+    const doc = await OcpiLocation.findOne(query);
+    if (!doc) return res.status(404).json({ success: false, error: `Location '${id}' not found.` });
+
+    if (Array.isArray(req.body?.assignedUserIds)) {
+      const cleanIds = [...new Set(req.body.assignedUserIds.map(String).filter((uid) => mongoose.isValidObjectId(uid)))];
+      doc.assignedUserIds = cleanIds;
+      await doc.save();
+      return res.json({
+        success: true,
+        message: cleanIds.length
+          ? `Location '${doc.id}' shared with ${cleanIds.length} user(s).`
+          : `Cleared shared user assignments on location '${doc.id}'.`,
+        locationId: doc.id,
+        assignedUserIds: cleanIds,
+      });
+    }
+
+    const targetUserId = String(req.body?.userId || "").trim();
+    if (!targetUserId || (targetUserId !== "SUPER_ADMIN" && !mongoose.isValidObjectId(targetUserId))) {
+      return res.status(400).json({ success: false, error: "Valid assignedUserIds array or userId is required." });
+    }
+    let targetLabel = "Super Admin";
+    if (targetUserId !== "SUPER_ADMIN") {
+      const targetUser = await User.findById(targetUserId).lean();
+      if (!targetUser) return res.status(404).json({ success: false, error: "Target user not found." });
+      targetLabel = targetUser.displayName || targetUser.username;
+    }
+
+    doc.userId = targetUserId;
+    await doc.save();
+
+    return res.json({
+      success: true,
+      message: `Location '${doc.id}' assigned to ${targetLabel}.`,
+      locationId: doc.id,
+      userId: targetUserId,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: "Failed to assign location: " + err.message });
+  }
+});
+
 // DELETE /api/cpo/locations/:id
 router.delete(["/cpo/locations/:id", "/api/cpo/locations/:id", "/cpo/locations", "/api/cpo/locations"], async (req, res) => {
   try {
+    const actionCheck = await consumeUserAction(req, "canDeleteLocation", "delete CPO locations");
+    if (!actionCheck.allowed) {
+      return res.status(actionCheck.status || 403).json({ error: actionCheck.error });
+    }
+    const ownerId = getReqUserId(req);
     const id = req.params.id || req.query.id || req.body?.id;
     if (!id) {
       return res.status(400).json({ error: "Location ID is required." });
     }
     if (getConnectionStatus() === "CONNECTED") {
-      await OcpiLocation.deleteOne({ id });
+      await OcpiLocation.deleteOne({ userId: ownerId, id });
       if (/^[0-9a-fA-F]{24}$/.test(id)) {
-        await OcpiLocation.deleteOne({ _id: id });
+        await OcpiLocation.deleteOne({ userId: ownerId, _id: id });
       }
     }
     memoryLocations.delete(id);
@@ -1159,9 +1636,20 @@ router.delete(["/cpo/locations/:id", "/api/cpo/locations/:id", "/cpo/locations",
 // POST /api/cpo/locations/push - Push Location(s) directly to connected partner eMSP Receiver endpoint
 router.post(["/cpo/locations/push", "/api/cpo/locations/push"], async (req, res) => {
   try {
+    const actionCheck = await consumeUserAction(req, "canPushLocations", "push CPO locations to eMSP");
+    if (!actionCheck.allowed) {
+      return res.status(actionCheck.status || 403).json({ success: false, error: actionCheck.error });
+    }
+    const ownerId = getReqUserId(req);
     const { profileId, locationId } = req.body || {};
+    const targetPid = profileId || req.query?.profileId || null;
+    if (targetPid) {
+      const owned = await assertProfileOwned(req, targetPid);
+      if (!owned) return res.status(403).json({ success: false, error: "Forbidden: Connection profile not owned by you." });
+    }
     const result = await pushLocationsToEmsp({
-      profileId: profileId || req.query?.profileId || null,
+      userId: ownerId,
+      profileId: targetPid,
       locationId: locationId || req.query?.locationId || null,
     });
     return res.json(result);
@@ -1178,10 +1666,21 @@ router.post(["/cpo/locations/push", "/api/cpo/locations/push"], async (req, res)
 // POST /api/cpo/locations/:id/push - Push single location directly to connected partner eMSP Receiver endpoint
 router.post(["/cpo/locations/:id/push", "/api/cpo/locations/:id/push"], async (req, res) => {
   try {
+    const actionCheck = await consumeUserAction(req, "canPushLocations", "push CPO locations to eMSP");
+    if (!actionCheck.allowed) {
+      return res.status(actionCheck.status || 403).json({ success: false, error: actionCheck.error });
+    }
+    const ownerId = getReqUserId(req);
     const { id } = req.params;
     const { profileId } = req.body || {};
+    const targetPid = profileId || req.query?.profileId || null;
+    if (targetPid) {
+      const owned = await assertProfileOwned(req, targetPid);
+      if (!owned) return res.status(403).json({ success: false, error: "Forbidden: Connection profile not owned by you." });
+    }
     const result = await pushLocationsToEmsp({
-      profileId: profileId || req.query?.profileId || null,
+      userId: ownerId,
+      profileId: targetPid,
       locationId: id,
     });
     return res.json(result);
@@ -1234,9 +1733,10 @@ router.post(
 // GET /api/cpo/tariffs
 router.get("/cpo/tariffs", async (req, res) => {
   try {
+    const ownerId = getReqUserId(req);
     let tariffs = [];
     if (getConnectionStatus() === "CONNECTED") {
-      const docs = await OcpiTariff.find({}).sort({ last_updated: -1 }).lean();
+      const docs = await OcpiTariff.find({ userId: ownerId }).sort({ last_updated: -1 }).lean();
       tariffs = docs.map((t) => ({
         ...toCleanOcpiTariff(t),
         price_summary: t.price_summary || formatPriceSummary(t),
@@ -1256,7 +1756,9 @@ router.get("/cpo/tariffs", async (req, res) => {
 // POST /api/cpo/tariffs
 router.post("/cpo/tariffs", async (req, res) => {
   try {
+    const ownerId = getReqUserId(req);
     const payload = req.body || {};
+    payload.userId = ownerId;
     if (!payload.id || !payload.id.trim()) {
       payload.id = `TAR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     } else {
@@ -1270,7 +1772,7 @@ router.post("/cpo/tariffs", async (req, res) => {
     payload.price_summary = formatPriceSummary(payload);
 
     if (getConnectionStatus() === "CONNECTED") {
-      await OcpiTariff.findOneAndUpdate({ id: payload.id }, payload, {
+      await OcpiTariff.findOneAndUpdate({ userId: ownerId, id: payload.id }, payload, {
         upsert: true,
         new: true,
         runValidators: true,
@@ -1289,11 +1791,54 @@ router.post("/cpo/tariffs", async (req, res) => {
   }
 });
 
+async function enrichWithHandshakeAttribution(items, ownerId, isSuperAdmin) {
+  if (!Array.isArray(items) || !items.length || getConnectionStatus() !== "CONNECTED") return items;
+  const profileQuery = isSuperAdmin ? { simulatorRole: "CPO" } : { simulatorRole: "CPO", ...buildTenantVisibilityFilter(ownerId) };
+  const profiles = await OcpiConnectionProfile.find(profileQuery).lean();
+  const byId = new Map();
+  const byParty = new Map();
+  for (const p of profiles) {
+    byId.set(String(p._id), p);
+    for (const r of p.partnerRoles || []) {
+      if (r.country_code && r.party_id) {
+        const key = `${String(r.country_code).toUpperCase()}/${String(r.party_id).toUpperCase()}`;
+        if (!byParty.has(key)) byParty.set(key, p);
+      }
+    }
+  }
+  return items.map((item) => {
+    let prof = item.connectionProfileId ? byId.get(String(item.connectionProfileId)) : null;
+    const tokCc = item.cdr_token?.country_code ? String(item.cdr_token.country_code).toUpperCase() : null;
+    const tokPid = item.cdr_token?.party_id ? String(item.cdr_token.party_id).toUpperCase() : null;
+    if (!prof && tokCc && tokPid) {
+      prof = byParty.get(`${tokCc}/${tokPid}`) || null;
+    }
+    const partnerRole = prof
+      ? ((prof.partnerRoles || []).find((r) => r.role === "EMSP") || (prof.partnerRoles || [])[0] || null)
+      : null;
+    const emspParty = partnerRole
+      ? `${partnerRole.country_code} / ${partnerRole.party_id}`
+      : (tokCc && tokPid ? `${tokCc} / ${tokPid}` : null);
+    return {
+      ...item,
+      handshakeName: prof ? prof.name : null,
+      emspPartnerName: partnerRole?.business_details?.name || null,
+      emspParty,
+    };
+  });
+}
+
 // GET /api/cpo/sessions
 router.get("/cpo/sessions", async (req, res) => {
+  const ownerId = getReqUserId(req);
   let sessions = [];
   if (getConnectionStatus() === "CONNECTED") {
-    sessions = await OcpiSession.find({}).sort({ last_updated: -1 }).lean();
+    const filter = req.user?.isSuperAdmin ? {} : { userId: ownerId };
+    if (req.query.profileId && mongoose.isValidObjectId(req.query.profileId)) {
+      filter.connectionProfileId = req.query.profileId;
+    }
+    sessions = await OcpiSession.find(filter).sort({ last_updated: -1 }).lean();
+    sessions = await enrichWithHandshakeAttribution(sessions, ownerId, Boolean(req.user?.isSuperAdmin));
   } else {
     sessions = Array.from(memorySessions.values());
   }
@@ -1302,7 +1847,9 @@ router.get("/cpo/sessions", async (req, res) => {
 
 // POST /api/cpo/sessions (create/simulate session)
 router.post("/cpo/sessions", async (req, res) => {
+  const ownerId = getReqUserId(req);
   const payload = req.body || {};
+  payload.userId = ownerId;
   payload.id = payload.id || `SES-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   payload.country_code = (payload.country_code || simulator.countryCode).toUpperCase();
   payload.party_id = (payload.party_id || simulator.partyId).toUpperCase();
@@ -1310,7 +1857,7 @@ router.post("/cpo/sessions", async (req, res) => {
   payload.last_updated = new Date().toISOString();
 
   if (getConnectionStatus() === "CONNECTED") {
-    await OcpiSession.findOneAndUpdate({ id: payload.id }, payload, { upsert: true, new: true });
+    await OcpiSession.findOneAndUpdate({ userId: ownerId, id: payload.id }, payload, { upsert: true, new: true });
   }
   memorySessions.set(payload.id, payload);
 
@@ -1319,9 +1866,15 @@ router.post("/cpo/sessions", async (req, res) => {
 
 // GET /api/cpo/cdrs
 router.get("/cpo/cdrs", async (req, res) => {
+  const ownerId = getReqUserId(req);
   let cdrs = [];
   if (getConnectionStatus() === "CONNECTED") {
-    cdrs = await OcpiCdr.find({}).sort({ last_updated: -1 }).lean();
+    const filter = req.user?.isSuperAdmin ? {} : { userId: ownerId };
+    if (req.query.profileId && mongoose.isValidObjectId(req.query.profileId)) {
+      filter.connectionProfileId = req.query.profileId;
+    }
+    cdrs = await OcpiCdr.find(filter).sort({ last_updated: -1 }).lean();
+    cdrs = await enrichWithHandshakeAttribution(cdrs, ownerId, Boolean(req.user?.isSuperAdmin));
   } else {
     cdrs = Array.from(memoryCdrs.values());
   }
@@ -1330,7 +1883,9 @@ router.get("/cpo/cdrs", async (req, res) => {
 
 // POST /api/cpo/cdrs (create CDR)
 router.post("/cpo/cdrs", async (req, res) => {
+  const ownerId = getReqUserId(req);
   const payload = req.body || {};
+  payload.userId = ownerId;
   payload.id = payload.id || `CDR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   payload.country_code = (payload.country_code || simulator.countryCode).toUpperCase();
   payload.party_id = (payload.party_id || simulator.partyId).toUpperCase();
@@ -1339,7 +1894,7 @@ router.post("/cpo/cdrs", async (req, res) => {
   payload.last_updated = new Date().toISOString();
 
   if (getConnectionStatus() === "CONNECTED") {
-    await OcpiCdr.findOneAndUpdate({ id: payload.id }, payload, { upsert: true, new: true });
+    await OcpiCdr.findOneAndUpdate({ userId: ownerId, id: payload.id }, payload, { upsert: true, new: true });
   }
   memoryCdrs.set(payload.id, payload);
 
@@ -1348,9 +1903,10 @@ router.post("/cpo/cdrs", async (req, res) => {
 
 // GET /api/cpo/tokens
 router.get("/cpo/tokens", async (req, res) => {
+  const ownerId = getReqUserId(req);
   let tokens = [];
   if (getConnectionStatus() === "CONNECTED") {
-    tokens = await OcpiToken.find({}).sort({ last_updated: -1 }).lean();
+    tokens = await OcpiToken.find({ userId: ownerId }).sort({ last_updated: -1 }).lean();
   } else {
     tokens = Array.from(memoryTokens.values());
   }
@@ -1359,14 +1915,16 @@ router.get("/cpo/tokens", async (req, res) => {
 
 // POST /api/cpo/tokens
 router.post("/cpo/tokens", async (req, res) => {
+  const ownerId = getReqUserId(req);
   const payload = req.body || {};
+  payload.userId = ownerId;
   payload.uid = payload.uid || `TOK-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   payload.country_code = (payload.country_code || simulator.countryCode).toUpperCase();
   payload.party_id = (payload.party_id || simulator.partyId).toUpperCase();
   payload.last_updated = new Date().toISOString();
 
   if (getConnectionStatus() === "CONNECTED") {
-    await OcpiToken.findOneAndUpdate({ uid: payload.uid }, payload, { upsert: true, new: true });
+    await OcpiToken.findOneAndUpdate({ userId: ownerId, uid: payload.uid }, payload, { upsert: true, new: true });
   }
   memoryTokens.set(payload.uid, payload);
 
@@ -1393,6 +1951,29 @@ router.get("/logs", async (req, res) => {
   try {
     if (getConnectionStatus() === "CONNECTED") {
       const query = {};
+      if (!req.user?.isSuperAdmin) {
+        const ownerId = getReqUserId(req);
+        const ownedProfiles = await OcpiConnectionProfile.find({ userId: ownerId }).select("_id").lean();
+        const ownedProfileIds = ownedProfiles.map((p) => p._id);
+        query.$and = query.$and || [];
+        query.$and.push({
+          $or: [
+            { userId: ownerId },
+            ...(ownedProfileIds.length ? [{ profileId: { $in: ownedProfileIds } }] : []),
+          ],
+        });
+      } else if (req.query.userId && String(req.query.userId).trim() !== "ALL") {
+        const filterUid = String(req.query.userId).trim();
+        const userProfiles = await OcpiConnectionProfile.find({ userId: filterUid }).select("_id").lean();
+        const userProfileIds = userProfiles.map((p) => p._id);
+        query.$and = query.$and || [];
+        query.$and.push({
+          $or: [
+            { userId: filterUid },
+            ...(userProfileIds.length ? [{ profileId: { $in: userProfileIds } }] : []),
+          ],
+        });
+      }
 
       if (filter === "REQUEST") {
         query.$or = [{ type: "REQUEST" }, { type: "TRANSACTION" }];
@@ -1708,13 +2289,25 @@ router.get("/logs/:id", async (req, res) => {
 
 // DELETE /api/logs
 router.delete("/logs", async (req, res) => {
-  clearMemoryLogs();
-  if (typeof clearSimulationOperations === "function") {
-    clearSimulationOperations();
-  }
   try {
     if (getConnectionStatus() === "CONNECTED") {
-      await OcpiApiLog.deleteMany({});
+      if (req.user?.isSuperAdmin) {
+        clearMemoryLogs();
+        if (typeof clearSimulationOperations === "function") clearSimulationOperations();
+        await OcpiApiLog.deleteMany({});
+      } else {
+        const ownerId = getReqUserId(req);
+        const ownedProfiles = await OcpiConnectionProfile.find({ userId: ownerId }).select("_id").lean();
+        const ownedProfileIds = ownedProfiles.map((p) => p._id);
+        await OcpiApiLog.deleteMany({
+          $or: [
+            { userId: ownerId },
+            ...(ownedProfileIds.length ? [{ profileId: { $in: ownedProfileIds } }] : []),
+          ],
+        });
+      }
+    } else if (req.user?.isSuperAdmin) {
+      clearMemoryLogs();
     }
     return res.json({ message: "Traffic logs cleared." });
   } catch (err) {
@@ -1944,9 +2537,15 @@ router.post("/simulation/reset", (req, res) => {
 /* ADMIN OPERATIONS - FACTORY RESET / ERASE ALL SIMULATOR DATA               */
 /* -------------------------------------------------------------------------- */
 
-// POST /api/admin/clear-all-data - Password-protected factory reset
+// POST /api/admin/clear-all-data - Password-protected factory reset (Super Admin only)
 router.post("/admin/clear-all-data", async (req, res) => {
   try {
+    if (!req.user || !req.user.isSuperAdmin) {
+      return res.status(403).json({
+        success: false,
+        error: "Forbidden: Only Super Admin can perform a full factory reset.",
+      });
+    }
     const { password } = req.body || {};
 
     if (!password || !verifyPassword(password)) {

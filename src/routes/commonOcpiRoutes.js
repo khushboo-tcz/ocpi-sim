@@ -119,11 +119,30 @@ function getEndpointsForRole(role = simulator.role) {
   return [...credentialsEndpoints, ...cpoEndpoints, ...emspEndpoints];
 }
 
-// Version discovery auth validation: requires token authentication
-const validateVersionAuth = (req, res, next) => {
+// Version discovery auth validation: requires token authentication (supports per-profile multi-tenant tokens)
+const validateVersionAuth = async (req, res, next) => {
   const auth = req.get("Authorization") || req.get("X-Ocpi-Token") || req.get("X-Token");
   if (!auth) {
     return res.status(200).json(ocpiResponse(null, 2001, "Authorization header required (Token <token>)"));
+  }
+
+  if (getConnectionStatus() === "CONNECTED") {
+    try {
+      const raw = String(auth).trim().replace(/^Token\s+/i, "").replace(/^Bearer\s+/i, "").trim();
+      const candidates = [raw];
+      try {
+        const decoded = Buffer.from(raw, "base64").toString("utf8");
+        if (decoded && decoded !== raw && /^[\w\-.~:+/=]+$/.test(decoded)) candidates.push(decoded);
+      } catch (_) {}
+      const profile = await OcpiConnectionProfile.findOne({
+        $or: [{ localToken: { $in: candidates } }, { bootstrapToken: { $in: candidates } }],
+      }).sort({ updatedAt: -1 });
+      if (profile) {
+        req.connectionProfile = profile;
+        req.connectionProfileId = profile._id;
+        return next();
+      }
+    } catch (_) {}
   }
 
   // If connected, handshake has completed and partner MUST use the new active token
@@ -169,9 +188,24 @@ router.get("/versions", validateVersionAuth, (req, res) => {
  * - CPO: credentials + CPO sender/receiver modules
  * - eMSP: credentials + eMSP sender/receiver modules
  */
-router.get("/2.2.1/details", validateVersionAuth, (req, res) => {
-  const role = req.query.role || simulator.role;
-  const endpoints = getEndpointsForRole(role);
+router.get("/2.2.1/details", validateVersionAuth, async (req, res) => {
+  let effectiveRole = req.query.role || simulator.role;
+
+  // If authenticated via a per-handshake token in MongoDB, check whether that token belongs to both CPO & EMSP profiles
+  if (!req.query.role && req.connectionProfile?.localToken && getConnectionStatus() === "CONNECTED") {
+    try {
+      const matchingRoles = await OcpiConnectionProfile.distinct("simulatorRole", {
+        localToken: req.connectionProfile.localToken,
+      });
+      if (matchingRoles.includes("CPO") && matchingRoles.includes("EMSP")) {
+        effectiveRole = "BOTH";
+      } else if (matchingRoles.length === 1) {
+        effectiveRole = matchingRoles[0];
+      }
+    } catch (_) {}
+  }
+
+  const endpoints = getEndpointsForRole(effectiveRole);
 
   return res.json(
     ocpiResponse({
@@ -266,6 +300,9 @@ router.post("/2.2.1/credentials", async (req, res) => {
 
         profile.name = connectionName;
         profile.simulatorRole = targetRole;
+        profile.simulatorCountryCode = (simulator.countryCode || "IN").toUpperCase();
+        profile.simulatorPartyId = (simulator.partyId || "CZS").toUpperCase();
+        profile.simulatorBusinessName = simulator.businessName || "ChargeRoam";
         profile.status = "CONNECTED";
         profile.connectionMode = "HANDSHAKE";
         profile.partnerRoles = credentials.roles;

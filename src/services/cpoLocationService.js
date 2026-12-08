@@ -88,7 +88,10 @@ function toCleanOcpiLocation(loc) {
   delete raw.__v;
   delete raw.createdAt;
   delete raw.updatedAt;
+  delete raw.userId;
   delete raw.connectionProfileId;
+  delete raw.userId;
+  delete raw.assignedUserIds;
 
   // Ensure Location-level coordinates are clean strings
   if (raw.coordinates) {
@@ -151,7 +154,10 @@ function toCleanOcpiTariff(tariff) {
   delete raw.__v;
   delete raw.createdAt;
   delete raw.updatedAt;
+  delete raw.userId;
   delete raw.connectionProfileId;
+  delete raw.userId;
+  delete raw.assignedUserIds;
   delete raw.price_summary;
 
   return omitNulls(raw);

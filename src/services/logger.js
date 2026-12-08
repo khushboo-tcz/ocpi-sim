@@ -169,6 +169,7 @@ async function recordTransaction(tx) {
     responseHeaders: sanitizedRes?.headers || {},
     responseBody: sanitizedRes?.body ?? null,
     profileId: tx.profileId || null,
+    userId: tx.userId || null,
   };
 
   addMemoryLog(transactionEntry);
@@ -235,6 +236,7 @@ async function recordLog(entry) {
       message: entry.error || entry.transportErrorMessage,
     } : null,
     profileId: entry.profileId,
+    userId: entry.userId || null,
   });
 }
 

@@ -1019,7 +1019,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <h3 style="margin:0;font-size:14px;color:#0f172a;">⚡ Live Charging Sessions <span id="liveSessionsCount" class="badge ok" style="margin-left:6px;">0</span></h3>
           <label style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:6px;">
-            <input type="checkbox" id="liveAutoRefresh" checked> Auto-refresh (10s)
+            <input type="checkbox" id="liveAutoRefresh" checked> Auto-refresh (3s)
           </label>
         </div>
         <div id="liveSessionsContainer" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;"></div>
@@ -2007,7 +2007,7 @@
       return;
     }
     try {
-      const res = await fetch(`/api/emsp/sessions?profileId=${encodeURIComponent(currentProfileId)}`);
+      const res = await fetch(`/api/emsp/sessions?profileId=${encodeURIComponent(currentProfileId)}&_t=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Could not load stored sessions");
       const data = await res.json();
       sessionsData = data.sessions || [];
@@ -2028,7 +2028,7 @@
       return;
     }
     try {
-      const res = await fetch(`/api/emsp/cdrs?profileId=${encodeURIComponent(currentProfileId)}`);
+      const res = await fetch(`/api/emsp/cdrs?profileId=${encodeURIComponent(currentProfileId)}&_t=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Could not load stored cdrs");
       const data = await res.json();
       cdrsData = data.cdrs || [];
@@ -2063,6 +2063,28 @@
     return { loc, evse, conn };
   }
 
+  const prevLiveSessionSig = new Map();
+  const openPatchDetails = new Set();
+
+  function fmtAgo(iso) {
+    if (!iso) return "—";
+    const sec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+    if (sec < 5) return "just now";
+    if (sec < 60) return `${sec}s ago`;
+    const m = Math.floor(sec / 60);
+    return m < 60 ? `${m}m ${sec % 60}s ago` : `${Math.floor(m / 60)}h ${m % 60}m ago`;
+  }
+
+  function extractLatestDimension(s, typeName) {
+    const periods = Array.isArray(s.charging_periods) ? s.charging_periods : [];
+    for (let i = periods.length - 1; i >= 0; i--) {
+      const dims = Array.isArray(periods[i]?.dimensions) ? periods[i].dimensions : [];
+      const found = dims.find(d => String(d.type || "").toUpperCase() === typeName);
+      if (found && found.volume !== undefined && found.volume !== null) return found.volume;
+    }
+    return null;
+  }
+
   function renderLiveSessions() {
     const box = document.getElementById("liveSessionsContainer");
     if (!box) return;
@@ -2072,33 +2094,100 @@
       box.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:14px;">No charging session is running right now.</div>`;
       return;
     }
+
+    // Preserve any open <details> state across refreshes
+    box.querySelectorAll("details[data-patch-sid]").forEach(d => {
+      if (d.open) openPatchDetails.add(d.dataset.patchSid);
+      else openPatchDetails.delete(d.dataset.patchSid);
+    });
+
     box.innerHTML = live.map(s => {
       const { loc, evse, conn } = findChargerDetails(s);
       const kw = conn?.max_electric_power ? (conn.max_electric_power / 1000).toFixed(0) + " kW" : "";
-      const cost = s.total_cost?.incl_vat != null ? `${s.currency || ""} ${Number(s.total_cost.incl_vat).toFixed(2)}` : "—";
+      const costVal = s.total_cost?.incl_vat ?? s.total_cost?.excl_vat;
+      const cost = costVal != null ? `${s.currency || ""} ${Number(costVal).toFixed(2)}` : "—";
+      const kwhNum = Number(s.kwh) || 0;
+      const soc = extractLatestDimension(s, "STATE_OF_CHARGE");
+      const powerDim = extractLatestDimension(s, "POWER");
+      const patches = Array.isArray(s.patchHistory) ? s.patchHistory : [];
+      const patchCount = s.patchCount || patches.length || 0;
+
+      const sig = `${kwhNum}|${s.status}|${s.last_updated}|${patchCount}|${costVal}`;
+      const changed = prevLiveSessionSig.has(s.id) && prevLiveSessionSig.get(s.id) !== sig;
+      prevLiveSessionSig.set(s.id, sig);
+
+      const cardBg = changed ? "#dcfce7" : "#f0fdf4";
+      const cardBorder = changed ? "#16a34a" : "#86efac";
       const row = (k, v) => `<div style="display:flex;justify-content:space-between;font-size:12px;padding:2px 0;"><span style="color:#64748b;">${k}</span><span style="font-weight:600;color:#0f172a;text-align:right;">${v}</span></div>`;
+
+      const patchRows = patches.slice(0, 8).map(p => {
+        const pTime = p.receivedAt || p.last_updated ? new Date(p.receivedAt || p.last_updated).toLocaleTimeString() : "—";
+        const pKwh = p.kwh !== undefined && p.kwh !== null ? `${Number(p.kwh).toFixed(3)} kWh` : "—";
+        const pCostVal = p.total_cost?.incl_vat ?? p.total_cost?.excl_vat;
+        const pCost = pCostVal != null ? ` · ${s.currency || ""} ${Number(pCostVal).toFixed(2)}` : "";
+        return `<div style="display:flex;justify-content:space-between;font-size:11px;padding:3px 0;border-top:1px dashed #cbd5e1;color:#334155;">
+          <span>${escapeHtml(pTime)} · <strong>${escapeHtml(p.status || "ACTIVE")}</strong></span>
+          <span class="code-font">${escapeHtml(pKwh)}${escapeHtml(pCost)}</span>
+        </div>`;
+      }).join("");
+
       return `
-        <div style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:12px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <strong style="font-size:13px;color:#14532d;">${escapeHtml(loc?.name || s.location_id || "Unknown Location")}</strong>
-            <span class="badge ok">${escapeHtml(s.status || "ACTIVE")}</span>
+        <div class="live-session-card" data-sid="${escapeHtml(s.id)}" style="border:1.5px solid ${cardBorder};background:${cardBg};border-radius:12px;padding:14px;transition:background 0.4s ease,border-color 0.4s ease;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;">
+            <strong style="font-size:13.5px;color:#14532d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(loc?.name || s.location_id || "Unknown Location")}</strong>
+            <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+              <span class="badge ok" style="font-size:10.5px;">● LIVE · ${escapeHtml(s.status || "ACTIVE")}</span>
+            </div>
           </div>
+
+          <!-- Live Metric Tiles -->
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:10px;">
+            <div style="background:#ffffff;border:1px solid #bbf7d0;border-radius:8px;padding:7px 8px;text-align:center;">
+              <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Energy</div>
+              <div style="font-size:15px;font-weight:800;color:#15803d;">${kwhNum.toFixed(3)} <span style="font-size:10px;font-weight:600;">kWh</span></div>
+            </div>
+            <div style="background:#ffffff;border:1px solid #bbf7d0;border-radius:8px;padding:7px 8px;text-align:center;">
+              <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Cost</div>
+              <div style="font-size:14px;font-weight:800;color:#0f172a;">${escapeHtml(cost)}</div>
+            </div>
+            <div style="background:#ffffff;border:1px solid #bbf7d0;border-radius:8px;padding:7px 8px;text-align:center;">
+              <div style="font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;">Duration</div>
+              <div class="live-dur" data-start="${escapeHtml(s.start_date_time || "")}" style="font-size:13.5px;font-weight:800;color:#1d4ed8;">${fmtDuration(s.start_date_time)}</div>
+            </div>
+          </div>
+
           ${row("Session ID", `<span class="code-font">${escapeHtml(s.id)}</span>`)}
           ${row("EVSE", escapeHtml(evse?.evse_id || s.evse_uid || "—"))}
           ${row("EVSE Status", `<span class="badge ${locEvseStatusClass(evse?.status)}" style="font-size:10px;">${escapeHtml(evse?.status || "UNKNOWN")}</span>`)}
           ${row("Connector", escapeHtml([s.connector_id, conn?.standard, kw, conn?.power_type].filter(Boolean).join(" · ") || "—"))}
+          ${soc != null ? row("Battery SoC", `${soc}%`) : ""}
+          ${powerDim != null ? row("Live Power", `${powerDim} kW`) : ""}
           ${row("Token", escapeHtml(s.cdr_token?.uid || "—"))}
-          ${row("Energy", `${(Number(s.kwh) || 0).toFixed(3)} kWh`)}
-          ${row("Cost", cost)}
-          ${row("Started", s.start_date_time ? new Date(s.start_date_time).toLocaleTimeString() : "—")}
-          ${row("Duration", fmtDuration(s.start_date_time))}
-          ${row("Last Update", s.last_updated ? new Date(s.last_updated).toLocaleTimeString() : "—")}
+          ${row("Last PATCH", `<span class="live-ago" data-updated="${escapeHtml(s.last_updated || "")}">${escapeHtml(fmtAgo(s.last_updated))}</span> <span style="color:#64748b;font-size:10.5px;">(${patchCount} updates)</span>`)}
+
+          <details data-patch-sid="${escapeHtml(s.id)}" ${openPatchDetails.has(s.id) ? "open" : ""} style="margin-top:8px;background:#ffffff;border:1px solid #d1fae5;border-radius:8px;padding:6px 9px;">
+            <summary style="cursor:pointer;font-size:11.5px;font-weight:700;color:#166534;">📡 Recent PATCH Updates (${patches.length})</summary>
+            <div style="margin-top:5px;max-height:140px;overflow-y:auto;">
+              ${patchRows || `<div style="font-size:11px;color:#94a3b8;padding:3px 0;">Waiting for incoming PATCH meter updates from CPO…</div>`}
+            </div>
+          </details>
+
           <div style="display:flex;gap:6px;margin-top:10px;">
             <button class="danger btn-sm" style="flex:1;" onclick="stopSession('${escapeHtml(s.id)}')">🛑 Stop Session</button>
+            <button class="outline btn-sm" onclick="loadStoredSessions(); loadStoredLocations();" title="Sync latest PATCH now">🔄 Sync</button>
             <button class="outline btn-sm" onclick='showJsonModal("Session: ${escapeHtml(s.id)}", ${JSON.stringify(s).replace(/'/g, "&#39;")})'>JSON</button>
           </div>
         </div>`;
     }).join("");
+  }
+
+  function tickLiveTimers() {
+    document.querySelectorAll(".live-dur[data-start]").forEach(el => {
+      if (el.dataset.start) el.textContent = fmtDuration(el.dataset.start);
+    });
+    document.querySelectorAll(".live-ago[data-updated]").forEach(el => {
+      if (el.dataset.updated) el.textContent = fmtAgo(el.dataset.updated);
+    });
   }
 
   function renderSessions() {
@@ -2267,9 +2356,9 @@
     if (!currentProfileId || (auto && !auto.checked)) return;
     loadStoredSessions();
     loadStoredLocations();
-  }, 10000);
+  }, 3000);
   setInterval(() => {
-    if (sessionsData.some(isLiveSession)) renderLiveSessions();
+    if (sessionsData.some(isLiveSession)) tickLiveTimers();
   }, 1000);
   document.getElementById("btnRefreshCdrs").addEventListener("click", loadStoredCdrs);
 
@@ -2324,5 +2413,6 @@
   })();
 </script>
 
+  <script src="/assets/nav-auth.js"></script>
 </body>
 </html>

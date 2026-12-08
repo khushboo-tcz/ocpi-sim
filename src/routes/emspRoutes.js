@@ -158,12 +158,19 @@ router.put("/locations/:country_code/:party_id/:location_id/:evse_uid", validate
 async function loadEmspLocation(req) {
   const { country_code, party_id, location_id } = req.params;
   if (getConnectionStatus() !== "CONNECTED" || !req.connectionProfileId) return null;
-  return OcpiEmspLocation.findOne({
+  let loc = await OcpiEmspLocation.findOne({
     connectionProfileId: req.connectionProfileId,
     country_code: country_code.toUpperCase(),
     party_id: party_id.toUpperCase(),
     id: location_id,
   });
+  if (!loc) {
+    loc = await OcpiEmspLocation.findOne({
+      connectionProfileId: req.connectionProfileId,
+      id: location_id,
+    });
+  }
+  return loc;
 }
 
 function applyEvseMutation(container, evseUid, connectorId, updates, replace) {
@@ -462,33 +469,87 @@ router.put("/sessions/:country_code/:party_id/:session_id", validateEmspAuth, as
 // PATCH /sessions/:country_code/:party_id/:session_id
 router.patch("/sessions/:country_code/:party_id/:session_id", validateEmspAuth, async (req, res) => {
   const { country_code, party_id, session_id } = req.params;
-  const updates = req.body || {};
-  updates.last_updated = new Date().toISOString();
+  const updates = { ...(req.body || {}) };
+  const nowIso = updates.last_updated || new Date().toISOString();
+  updates.last_updated = nowIso;
+
+  const cc = country_code.toUpperCase();
+  const pid = party_id.toUpperCase();
 
   let existing = memorySessions.get(session_id) || {};
   const updated = {
     ...existing,
     ...updates,
     id: session_id,
-    country_code: country_code.toUpperCase(),
-    party_id: party_id.toUpperCase(),
+    country_code: cc,
+    party_id: pid,
   };
 
   if (getConnectionStatus() === "CONNECTED" && req.connectionProfileId) {
-    await OcpiEmspSession.findOneAndUpdate(
-      {
+    try {
+      let doc = await OcpiEmspSession.findOne({
         connectionProfileId: req.connectionProfileId,
-        country_code: country_code.toUpperCase(),
-        party_id: party_id.toUpperCase(),
+        country_code: cc,
+        party_id: pid,
         id: session_id,
-      },
-      { $set: { ...updates, last_updated: updates.last_updated } },
-      { upsert: true, new: true }
-    );
+      });
+      if (!doc) {
+        doc = await OcpiEmspSession.findOne({
+          connectionProfileId: req.connectionProfileId,
+          id: session_id,
+        });
+      }
+
+      const patchEntry = {
+        receivedAt: new Date().toISOString(),
+        last_updated: nowIso,
+        kwh: updates.kwh !== undefined ? updates.kwh : (doc ? doc.kwh : null),
+        status: updates.status || (doc ? doc.status : "ACTIVE"),
+        total_cost: updates.total_cost || (doc ? doc.total_cost : null),
+        keys: Object.keys(req.body || {}),
+        payload: req.body || {},
+      };
+
+      if (doc) {
+        for (const [k, v] of Object.entries(updates)) {
+          if (k === "_id" || k === "connectionProfileId" || k === "userId") continue;
+          doc[k] = v;
+        }
+        doc.last_updated = nowIso;
+        const mergedRaw = { ...(doc.rawPayload || {}), ...updates, id: session_id, country_code: doc.country_code, party_id: doc.party_id, last_updated: nowIso };
+        doc.rawPayload = mergedRaw;
+        doc.markModified("rawPayload");
+        if (updates.charging_periods) doc.markModified("charging_periods");
+        if (updates.total_cost) doc.markModified("total_cost");
+        doc.patchCount = (doc.patchCount || 0) + 1;
+        const history = Array.isArray(doc.patchHistory) ? doc.patchHistory : [];
+        history.unshift(patchEntry);
+        doc.patchHistory = history.slice(0, 15);
+        doc.markModified("patchHistory");
+        await doc.save();
+      } else {
+        await OcpiEmspSession.create({
+          userId: req.connectionProfile?.userId || "SUPER_ADMIN",
+          connectionProfileId: req.connectionProfileId,
+          country_code: cc,
+          party_id: pid,
+          id: session_id,
+          start_date_time: updates.start_date_time || nowIso,
+          ...updates,
+          rawPayload: { ...updates, id: session_id, country_code: cc, party_id: pid, last_updated: nowIso },
+          patchCount: 1,
+          patchHistory: [patchEntry],
+          last_updated: nowIso,
+        });
+      }
+    } catch (err) {
+      console.error("[eMSP Session PATCH] DB update error:", err.message);
+      return res.status(500).json(ocpiResponse(null, 3000, "Failed to patch session: " + err.message));
+    }
   }
   memorySessions.set(session_id, updated);
 
-  log(`eMSP received Session PATCH: ${session_id}`);
+  log(`eMSP received Session PATCH: ${session_id}`, { kwh: updates.kwh, status: updates.status });
   return res.json(ocpiResponse(null, 1000, "Session patched in eMSP"));
 });
 

@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 
 const ocpiEmspSessionSchema = new mongoose.Schema(
   {
+    userId: { type: String, default: "SUPER_ADMIN", index: true },
     connectionProfileId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "OcpiConnectionProfile",
@@ -95,6 +96,14 @@ const ocpiEmspSessionSchema = new mongoose.Schema(
     rawPayload: {
       type: mongoose.Schema.Types.Mixed,
       default: {},
+    },
+    patchCount: {
+      type: Number,
+      default: 0,
+    },
+    patchHistory: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: [],
     },
     last_updated: {
       type: String,

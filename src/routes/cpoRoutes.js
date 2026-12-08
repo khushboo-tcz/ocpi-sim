@@ -57,6 +57,9 @@ const cpoLocationsHandler = async (req, res) => {
     const { date_from, date_to } = req.query;
 
     let filter = {};
+    if (req.tenantUserId) {
+      filter.userId = req.tenantUserId;
+    }
     if (date_from || date_to) {
       filter.last_updated = {};
       if (date_from) filter.last_updated.$gte = date_from;
@@ -187,6 +190,9 @@ router.get("/tariffs", validateOcpiAuth, async (req, res) => {
     const { date_from, date_to } = req.query;
 
     let filter = {};
+    if (req.tenantUserId) {
+      filter.userId = req.tenantUserId;
+    }
     if (date_from || date_to) {
       filter.last_updated = {};
       if (date_from) filter.last_updated.$gte = date_from;
@@ -285,6 +291,9 @@ router.get("/sessions", validateOcpiAuth, async (req, res) => {
     const { date_from, date_to } = req.query;
 
     let filter = {};
+    if (req.tenantUserId) {
+      filter.userId = req.tenantUserId;
+    }
     if (date_from || date_to) {
       filter.last_updated = {};
       if (date_from) filter.last_updated.$gte = date_from;
@@ -370,6 +379,9 @@ router.get("/cdrs", validateOcpiAuth, async (req, res) => {
     const { date_from, date_to } = req.query;
 
     let filter = {};
+    if (req.tenantUserId) {
+      filter.userId = req.tenantUserId;
+    }
     if (date_from || date_to) {
       filter.last_updated = {};
       if (date_from) filter.last_updated.$gte = date_from;

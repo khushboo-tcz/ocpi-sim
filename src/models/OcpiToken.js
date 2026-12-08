@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 
 const ocpiTokenSchema = new mongoose.Schema(
   {
+    userId: { type: String, default: "SUPER_ADMIN", index: true },
     country_code: { type: String, required: true, uppercase: true, trim: true },
     party_id: { type: String, required: true, uppercase: true, trim: true },
     uid: { type: String, required: true, trim: true, index: true },
@@ -35,7 +36,7 @@ const ocpiTokenSchema = new mongoose.Schema(
   }
 );
 
-ocpiTokenSchema.index({ country_code: 1, party_id: 1, uid: 1 }, { unique: true });
+ocpiTokenSchema.index({ userId: 1, country_code: 1, party_id: 1, uid: 1 }, { unique: true });
 ocpiTokenSchema.index({ uid: 1, valid: 1 });
 
 module.exports = mongoose.model("OcpiToken", ocpiTokenSchema);

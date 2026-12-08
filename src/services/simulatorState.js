@@ -362,6 +362,7 @@ async function trackedRequest(method, url, config = {}, body) {
       correlationId,
       durationMs,
       profileId: config.profileId || state.activeProfileId || null,
+      userId: config.userId || null,
       request: {
         method,
         url,
@@ -402,6 +403,7 @@ async function trackedRequest(method, url, config = {}, body) {
         correlationId,
         durationMs,
         profileId: config.profileId || state.activeProfileId || null,
+      userId: config.userId || null,
         request: {
           method,
           url,
@@ -429,6 +431,7 @@ async function trackedRequest(method, url, config = {}, body) {
         correlationId,
         durationMs,
         profileId: config.profileId || state.activeProfileId || null,
+      userId: config.userId || null,
         request: {
           method,
           url,
@@ -447,19 +450,40 @@ async function trackedRequest(method, url, config = {}, body) {
   }
 }
 
-async function persistHandshakeToDb({ role, partnerRoles, remoteToken, remoteVersionsUrl, remoteCredentialsUrl, endpoints, partnerLocationsUrl, connectionName, profileId, tokenHeaderFormat }) {
+async function persistHandshakeToDb({
+  userId = "SUPER_ADMIN",
+  role,
+  partnerRoles,
+  remoteToken,
+  localToken = null,
+  remoteVersionsUrl,
+  remoteCredentialsUrl,
+  endpoints,
+  partnerLocationsUrl,
+  connectionName,
+  profileId,
+  tokenHeaderFormat,
+  simulatorCountryCode = null,
+  simulatorPartyId = null,
+  simulatorBusinessName = null,
+}) {
   try {
     if (getConnectionStatus() === "CONNECTED") {
+      const ownerId = String(userId || "SUPER_ADMIN");
       let profile = null;
       if (profileId && mongoose.isValidObjectId(profileId)) {
-        profile = await OcpiConnectionProfile.findById(profileId);
+        const candidate = await OcpiConnectionProfile.findById(profileId);
+        if (candidate && String(candidate.userId || "SUPER_ADMIN") === ownerId && candidate.simulatorRole === role) {
+          profile = candidate;
+        }
       }
       if (!profile && connectionName) {
-        profile = await OcpiConnectionProfile.findOne({ name: connectionName, simulatorRole: role });
+        profile = await OcpiConnectionProfile.findOne({ userId: ownerId, name: connectionName, simulatorRole: role });
       }
       if (!profile && remoteVersionsUrl) {
         const cleanUrl = String(remoteVersionsUrl).replace(/\/+$/, "");
         profile = await OcpiConnectionProfile.findOne({
+          userId: ownerId,
           simulatorRole: role,
           remoteVersionsUrl: { $regex: new RegExp(`^${cleanUrl}/?$`, "i") },
         });
@@ -468,6 +492,7 @@ async function persistHandshakeToDb({ role, partnerRoles, remoteToken, remoteVer
         const first = partnerRoles[0];
         if (first.country_code && first.party_id) {
           profile = await OcpiConnectionProfile.findOne({
+            userId: ownerId,
             simulatorRole: role,
             "partnerRoles.country_code": first.country_code,
             "partnerRoles.party_id": first.party_id,
@@ -475,17 +500,26 @@ async function persistHandshakeToDb({ role, partnerRoles, remoteToken, remoteVer
         }
       }
       if (!profile) {
-        profile = new OcpiConnectionProfile({ simulatorRole: role, name: connectionName || `${role} Connection` });
+        profile = new OcpiConnectionProfile({
+          userId: ownerId,
+          simulatorRole: role,
+          name: connectionName || `${role} Connection`,
+        });
       }
       if (connectionName) {
         profile.name = connectionName;
       }
+      profile.userId = ownerId;
       profile.simulatorRole = role;
+      profile.simulatorCountryCode = (simulatorCountryCode || simulator.countryCode || "IN").toUpperCase();
+      profile.simulatorPartyId = (simulatorPartyId || simulator.partyId || "CZS").toUpperCase();
+      profile.simulatorBusinessName = simulatorBusinessName || simulator.businessName || "ChargeRoam";
       profile.status = "CONNECTED";
       profile.connectionMode = "HANDSHAKE";
       profile.partnerRoles = partnerRoles;
       profile.remoteToken = remoteToken;
-      profile.localToken = CONFIG.localToken;
+      // Use unique per-handshake localToken (preserving existing or explicitly passed token)
+      profile.localToken = localToken || profile.localToken || ("SIM-" + crypto.randomUUID().replace(/-/g, "").toUpperCase());
       profile.remoteVersionsUrl = remoteVersionsUrl;
       profile.remoteCredentialsUrl = remoteCredentialsUrl;
       profile.partnerLocationsUrl = partnerLocationsUrl;
@@ -517,6 +551,7 @@ async function persistHandshakeToDb({ role, partnerRoles, remoteToken, remoteVer
           await OcpiEndpoint.findOneAndUpdate(
             { profileId: profile._id, identifier: ep.identifier, role: ep.role },
             {
+              userId: ownerId,
               profileId: profile._id,
               versionId: versionDoc._id,
               identifier: ep.identifier,
@@ -605,27 +640,65 @@ async function restoreStateFromDb(profileId = null) {
 }
 
 // Authentication middleware for OCPI endpoints
-const validateOcpiAuth = (req, res, next) => {
+function extractTokenCandidates(authHeader) {
+  if (!authHeader) return [];
+  const raw = String(authHeader).trim().replace(/^Token\s+/i, "").replace(/^Bearer\s+/i, "").trim();
+  if (!raw) return [];
+  const candidates = [raw];
+  try {
+    const decoded = Buffer.from(raw, "base64").toString("utf8");
+    if (decoded && decoded !== raw && /^[\w\-.~:+/=]+$/.test(decoded)) {
+      candidates.push(decoded);
+    }
+  } catch (_) {}
+  return candidates;
+}
+
+const validateOcpiAuth = async (req, res, next) => {
   const authHeader = req.get("Authorization") || req.get("X-Ocpi-Token") || req.get("X-Token");
   if (!authHeader) {
     return res.status(200).json(ocpiResponse(null, 2001, "Authorization header required (Token <token>)"));
   }
 
-  // If connected, active token is required
+  // 1. Multi-tenant per-handshake token lookup in MongoDB
+  if (getConnectionStatus() === "CONNECTED") {
+    try {
+      const candidates = extractTokenCandidates(authHeader);
+      if (candidates.length) {
+        const profile = await OcpiConnectionProfile.findOne({
+          $or: [
+            { localToken: { $in: candidates } },
+            { bootstrapToken: { $in: candidates } },
+          ],
+        }).sort({ updatedAt: -1 });
+        if (profile) {
+          req.connectionProfile = profile;
+          req.connectionProfileId = profile._id;
+          req.tenantUserId = String(profile.userId || "SUPER_ADMIN");
+          return next();
+        }
+      }
+    } catch (err) {
+      console.error("[validateOcpiAuth] DB lookup error:", err.message);
+    }
+  }
+
+  // 2. Fallback to active local/bootstrap tokens (single-instance / memory mode)
   if (state.status === "CONNECTED" && state.localToken) {
     if (isAuthorized(req, state.localToken) || (CONFIG.localToken && isAuthorized(req, CONFIG.localToken))) {
+      req.tenantUserId = "SUPER_ADMIN";
       return next();
     }
     return res.status(200).json(ocpiResponse(null, 2001, "Unauthorized token: handshake is complete, please use the active token"));
   }
 
-  // Fallback to bootstrap / local tokens
   const validBootstrap = state.bootstrapToken || CONFIG.inboundBootstrapToken;
   if (
     (validBootstrap && isAuthorized(req, validBootstrap)) ||
     (state.localToken && isAuthorized(req, state.localToken)) ||
     (CONFIG.localToken && isAuthorized(req, CONFIG.localToken))
   ) {
+    req.tenantUserId = "SUPER_ADMIN";
     return next();
   }
 

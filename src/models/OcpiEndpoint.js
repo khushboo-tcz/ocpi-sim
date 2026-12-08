@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 
 const ocpiEndpointSchema = new mongoose.Schema(
   {
+    userId: { type: String, default: "SUPER_ADMIN", index: true },
     profileId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "OcpiConnectionProfile",

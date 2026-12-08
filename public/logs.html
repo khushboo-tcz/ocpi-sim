@@ -958,6 +958,10 @@
             <option value="cdrs">CDRs</option>
             <option value="commands">Commands</option>
           </select></div>
+        <div class="field" id="logsUserFilterWrap" style="display: none;"><label for="logsUserFilter">User (QA / Tenant)</label><select id="logsUserFilter">
+            <option value="ALL">👥 All Users</option>
+            <option value="SUPER_ADMIN">Super Admin Only</option>
+          </select></div>
         <button id="refresh">Refresh now</button><button id="clear" class="secondary">Clear logs</button>
       </div>
       <div id="updated" class="statusline">Loading logs…</div>
@@ -1454,9 +1458,12 @@
         const filter = document.getElementById('filter').value;
         const module = document.getElementById('module').value;
         const search = document.getElementById('search').value.trim();
+        const userFilterEl = document.getElementById('logsUserFilter');
+        const userFilter = userFilterEl && document.getElementById('logsUserFilterWrap')?.style.display !== 'none' ? userFilterEl.value : '';
         let url = `/api/logs?filter=${encodeURIComponent(filter)}`;
         if (module) url += `&module=${encodeURIComponent(module)}`;
         if (search) url += `&search=${encodeURIComponent(search)}`;
+        if (userFilter && userFilter !== 'ALL') url += `&userId=${encodeURIComponent(userFilter)}`;
 
         const response = await fetch(url, { cache: 'no-store' });
         if (!response.ok) throw new Error('Could not load logs (HTTP ' + response.status + ')');
@@ -1473,6 +1480,25 @@
         rows.replaceChildren(); const tr = node('tr'); const td = node('td', 'empty', 'Could not load logs: ' + error.message); td.colSpan = 10; tr.append(td); rows.append(tr); document.getElementById('updated').textContent = 'Log loading failed';
       }
     }
+    document.addEventListener("sim-user-ready", async (e) => {
+      const user = e.detail;
+      if (!user || !user.isSuperAdmin) return;
+      try {
+        const res = await fetch("/api/admin/users");
+        if (!res.ok) return;
+        const data = await res.json();
+        const users = data.users || [];
+        const wrap = document.getElementById("logsUserFilterWrap");
+        const sel = document.getElementById("logsUserFilter");
+        if (wrap && sel) {
+          sel.innerHTML = `<option value="ALL">👥 All Users</option><option value="SUPER_ADMIN">Super Admin Only</option>` +
+            users.map(u => `<option value="${u.id}">@${u.username} (${u.displayName || u.username})</option>`).join("");
+          wrap.style.display = "block";
+          sel.addEventListener("change", load);
+        }
+      } catch (_) {}
+    });
+
     const confirmModal = document.getElementById('confirmModal');
     const cancelClearBtn = document.getElementById('cancelClearBtn');
     const confirmClearBtn = document.getElementById('confirmClearBtn');
@@ -1530,6 +1556,7 @@
     document.getElementById('clear').addEventListener('click', openClearModal);
     load(); setInterval(load, 4000);
   </script>
+  <script src="/assets/nav-auth.js"></script>
 </body>
 
 </html>

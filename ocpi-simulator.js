@@ -12,6 +12,7 @@ const path = require("path");
 const swaggerUi = require("swagger-ui-express");
 const { getSwaggerSpec } = require("./src/docs/swaggerSpec");
 const { connectDb, disconnectDb, getConnectionStatus } = require("./src/db/connection");
+const { runMultiTenantMigration } = require("./src/db/migration");
 const {
   CONFIG,
   simulator,
@@ -27,6 +28,7 @@ const cpoRoutes = require("./src/routes/cpoRoutes");
 const emspRoutes = require("./src/routes/emspRoutes");
 const uiRoutes = require("./src/routes/uiRoutes");
 const authRoutes = require("./src/routes/authRoutes");
+const userAdminRoutes = require("./src/routes/userAdminRoutes");
 const { authMiddleware, isAuthenticated } = require("./src/services/authService");
 
 const app = express();
@@ -63,6 +65,7 @@ app.get("/cpo", (req, res) => res.sendFile(path.join(__dirname, "public", "cpo.h
 app.get("/logs", (req, res) => res.sendFile(path.join(__dirname, "public", "logs.html")));
 app.get("/cpo-locations", (req, res) => res.sendFile(path.join(__dirname, "public", "cpo-locations.html")));
 app.get("/location-builder", (req, res) => res.sendFile(path.join(__dirname, "public", "cpo-locations.html")));
+app.get("/users", (req, res) => res.sendFile(path.join(__dirname, "public", "users.html")));
 
 // Swagger UI and OpenAPI 3.0 Documentation Endpoints
 const swaggerCustomCss = `
@@ -181,6 +184,7 @@ app.use((req, res, next) => {
       correlationId,
       durationMs,
       profileId: req.connectionProfileId || state.activeProfileId || null,
+      userId: req.connectionProfile?.userId || null,
       request: {
         method: reqSnapshot.method,
         url: reqSnapshot.url,
@@ -225,6 +229,7 @@ app.use("/ocpi/emsp/2.2.1", emspRoutes);
 app.use("/ocpi/emsp/2.2", emspRoutes);
 
 // 4. Simulator UI & Internal Management APIs
+app.use("/api/admin/users", userAdminRoutes);
 app.use("/api", uiRoutes);
 
 /* -------------------------------------------------------------------------- */
@@ -235,6 +240,7 @@ let serverInstance = null;
 
 async function startServer() {
   await connectDb();
+  await runMultiTenantMigration();
   await restoreStateFromDb();
   await ensureDefaultTariff();
 

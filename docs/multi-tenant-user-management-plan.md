@@ -2,8 +2,8 @@
 
 **Project:** ChargeRoam (OCPI 2.2.1 Roaming Simulator)  
 **Document Type:** Problem Statement, Feature Requirements & Implementation Plan  
-**Status:** Planned (Pending Approval to Start Phase 1)  
-**Date:** December 5, 2026
+**Status:** Implemented on branch `feature/multi-tenant` (see `docs/feature-multi-tenant.md` for full change summary)  
+**Date:** December 7, 2026
 
 ---
 
@@ -52,7 +52,11 @@ A dedicated **User Management** screen (visible only to Super Admin in the sideb
 - **Onboard / Create User:** Username/Email, Display Name, Password, Active/Inactive status.
 - **Edit User:** Reset password, toggle Active/Suspended status, modify page permissions, and adjust resource quotas.
 - **Delete / Deactivate User:** Disable login immediately or remove user (with option to clean up their associated data).
-- **Usage Overview:** Display each user's current usage vs. configured quota (e.g., `Handshakes: 1 / 2`, `CPO Locations: 4 / 5`).
+- **Usage Overview:** Display each user's current usage vs. configured quota (`Handshakes: 1 / 2`, `CPO Locations: 4 / 5`, plus `Sessions` and `API Logs` utilization).
+- **Creation Controls & Assignment:**
+  - Toggle `canCreateHandshake` and `canCreateLocation` per user (self-service up to quota vs. Super Admin-assigned playground only).
+  - Assign/reassign handshakes (`PUT /api/connections/:id/assign`) and CPO locations (`PUT /api/cpo/locations/:id/assign`) to specific users.
+  - Super Admin **Filter by User** across Handshakes (`/`), CPO Location Builder (`/cpo-locations`), and Traffic Logs (`/logs`).
 
 ---
 

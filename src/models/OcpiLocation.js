@@ -213,6 +213,16 @@ const evseSchema = new mongoose.Schema(
 // Location Schema
 const ocpiLocationSchema = new mongoose.Schema(
   {
+    userId: {
+      type: String,
+      default: "SUPER_ADMIN",
+      index: true,
+    },
+    assignedUserIds: {
+      type: [String],
+      default: [],
+      index: true,
+    },
     connectionProfileId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "OcpiConnectionProfile",
@@ -239,7 +249,6 @@ const ocpiLocationSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      unique: true,
       maxlength: 36,
     },
     publish: {
@@ -337,7 +346,8 @@ const ocpiLocationSchema = new mongoose.Schema(
   }
 );
 
-ocpiLocationSchema.index({ country_code: 1, party_id: 1, id: 1 }, { unique: true });
+ocpiLocationSchema.index({ userId: 1, country_code: 1, party_id: 1, id: 1 }, { unique: true });
+ocpiLocationSchema.index({ userId: 1, last_updated: -1 });
 ocpiLocationSchema.index({ last_updated: -1 });
 
 module.exports = {

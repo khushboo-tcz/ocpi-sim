@@ -2,6 +2,8 @@ const mongoose = require("mongoose");
 
 const ocpiCdrSchema = new mongoose.Schema(
   {
+    userId: { type: String, default: "SUPER_ADMIN", index: true },
+    connectionProfileId: { type: mongoose.Schema.Types.ObjectId, ref: "OcpiConnectionProfile", default: null, index: true },
     country_code: { type: String, required: true, uppercase: true, trim: true },
     party_id: { type: String, required: true, uppercase: true, trim: true },
     id: { type: String, required: true, trim: true, index: true },
@@ -62,7 +64,8 @@ const ocpiCdrSchema = new mongoose.Schema(
   }
 );
 
-ocpiCdrSchema.index({ country_code: 1, party_id: 1, id: 1 }, { unique: true });
+ocpiCdrSchema.index({ userId: 1, country_code: 1, party_id: 1, id: 1 }, { unique: true });
+ocpiCdrSchema.index({ userId: 1, last_updated: -1 });
 ocpiCdrSchema.index({ last_updated: -1 });
 
 module.exports = mongoose.model("OcpiCdr", ocpiCdrSchema);

@@ -1020,6 +1020,7 @@
           <tr>
             <th>Session ID</th>
             <th>Status</th>
+            <th>eMSP / Handshake</th>
             <th>Station / EVSE</th>
             <th>Token</th>
             <th>Energy (kWh)</th>
@@ -1030,7 +1031,7 @@
           </tr>
         </thead>
         <tbody id="cpoSessionsTableBody">
-          <tr><td colspan="9" class="empty-state">Loading performed sessions…</td></tr>
+          <tr><td colspan="10" class="empty-state">Loading performed sessions…</td></tr>
         </tbody>
       </table>
     </div>
@@ -1062,6 +1063,7 @@
           <tr>
             <th>CDR ID</th>
             <th>Session ID</th>
+            <th>eMSP / Handshake</th>
             <th>Total Energy</th>
             <th>Total Cost</th>
             <th>Start Time</th>
@@ -1071,7 +1073,7 @@
           </tr>
         </thead>
         <tbody id="cpoCdrsTableBody">
-          <tr><td colspan="8" class="empty-state">Loading CDRs…</td></tr>
+          <tr><td colspan="9" class="empty-state">Loading CDRs…</td></tr>
         </tbody>
       </table>
     </div>
@@ -2059,7 +2061,7 @@
     });
 
     if (!filtered.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="empty-state">${cpoSessionsList.length ? "No sessions match your filter." : "No CPO sessions performed yet."}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="10" class="empty-state">${cpoSessionsList.length ? "No sessions match your filter." : "No CPO sessions performed yet."}</td></tr>`;
       return;
     }
 
@@ -2073,11 +2075,16 @@
       const tokenUid = s.cdr_token?.uid || "—";
       const startStr = s.start_date_time ? new Date(s.start_date_time).toLocaleString() : "—";
       const updatedStr = s.last_updated ? new Date(s.last_updated).toLocaleString() : "—";
+      const emspCol = s.handshakeName || s.emspParty
+        ? `<div style="font-weight: 600; font-size: 12px; color: #1e293b;">${escapeHtml(s.handshakeName || s.emspPartnerName || "Partner eMSP")}</div>` +
+          (s.emspParty ? `<span class="badge info" style="font-size: 10px; padding: 1px 6px; margin-top: 2px;">${escapeHtml(s.emspParty)}</span>` : "")
+        : `<span style="color: #94a3b8;">—</span>`;
 
       return `
         <tr>
           <td><strong class="code-font">${escapeHtml(s.id)}</strong></td>
           <td><span class="badge ${badgeCls}">${escapeHtml(st)}</span></td>
+          <td>${emspCol}</td>
           <td>${escapeHtml(s.location_id || "—")} / <span class="code-font" style="font-size: 11.5px;">${escapeHtml(s.evse_uid || "—")}</span></td>
           <td class="code-font" style="font-size: 11.5px;">${escapeHtml(tokenUid)}</td>
           <td><strong>${(Number(s.kwh) || 0).toFixed(3)}</strong></td>
@@ -2107,7 +2114,7 @@
     const filtered = cpoCdrsList.filter(c => !search || JSON.stringify(c).toLowerCase().includes(search));
 
     if (!filtered.length) {
-      tbody.innerHTML = `<tr><td colspan="8" class="empty-state">${cpoCdrsList.length ? "No CDRs match your search." : "No CPO CDRs generated yet."}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="empty-state">${cpoCdrsList.length ? "No CDRs match your search." : "No CPO CDRs generated yet."}</td></tr>`;
       return;
     }
 
@@ -2118,11 +2125,16 @@
         : "—";
       const startStr = c.start_date_time ? new Date(c.start_date_time).toLocaleString() : "—";
       const stopStr = c.end_date_time || c.stop_date_time ? new Date(c.end_date_time || c.stop_date_time).toLocaleString() : "—";
+      const emspCol = c.handshakeName || c.emspParty
+        ? `<div style="font-weight: 600; font-size: 12px; color: #1e293b;">${escapeHtml(c.handshakeName || c.emspPartnerName || "Partner eMSP")}</div>` +
+          (c.emspParty ? `<span class="badge info" style="font-size: 10px; padding: 1px 6px; margin-top: 2px;">${escapeHtml(c.emspParty)}</span>` : "")
+        : `<span style="color: #94a3b8;">—</span>`;
 
       return `
         <tr>
           <td><strong class="code-font">${escapeHtml(c.id)}</strong></td>
           <td class="code-font" style="font-size: 11.5px;">${escapeHtml(c.session_id || "—")}</td>
+          <td>${emspCol}</td>
           <td><strong>${(Number(c.total_energy) || 0).toFixed(3)} kWh</strong></td>
           <td><strong>${costStr}</strong></td>
           <td style="font-size: 11.5px; color: #64748b;">${escapeHtml(startStr)}</td>
@@ -2204,5 +2216,6 @@
     loadCpoCdrs();
   }, 10000);
 </script>
+  <script src="/assets/nav-auth.js"></script>
 </body>
 </html>

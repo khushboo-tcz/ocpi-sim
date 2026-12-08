@@ -120,6 +120,11 @@ const ocpiApiLogSchema = new mongoose.Schema(
     responseBody: {
       type: mongoose.Schema.Types.Mixed,
     },
+    userId: {
+      type: String,
+      default: null,
+      index: true,
+    },
   },
   {
     collection: "ocpiApiLogs",
@@ -128,6 +133,7 @@ const ocpiApiLogSchema = new mongoose.Schema(
 );
 
 // Composite indexes for common query filters
+ocpiApiLogSchema.index({ userId: 1, timestamp: -1 });
 ocpiApiLogSchema.index({ timestamp: -1, module: 1, direction: 1 });
 ocpiApiLogSchema.index({ timestamp: -1, httpStatus: 1 });
 ocpiApiLogSchema.index({ requestId: 1 });

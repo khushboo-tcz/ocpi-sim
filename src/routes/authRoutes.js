@@ -1,19 +1,19 @@
 const express = require("express");
 const router = express.Router();
 const {
-  validateCredentials,
+  authenticateUser,
   createSessionToken,
   setSessionCookie,
   clearSessionCookie,
-  getSessionFromRequest,
-  AUTH_CREDENTIALS,
+  resolveSessionUser,
+  getFirstAllowedRoute,
 } = require("../services/authService");
 
 /**
  * POST /api/auth/login
  * Body: { username, password }
  */
-router.post("/login", (req, res) => {
+router.post("/login", async (req, res) => {
   const { username, password } = req.body || {};
 
   if (!username || !password) {
@@ -23,24 +23,32 @@ router.post("/login", (req, res) => {
     });
   }
 
-  if (!validateCredentials(username, password)) {
-    return res.status(401).json({
+  try {
+    const result = await authenticateUser(username, password);
+    if (!result.ok) {
+      return res.status(401).json({
+        success: false,
+        error: result.error || "Invalid User ID or Password.",
+      });
+    }
+
+    const token = createSessionToken(result.user);
+    setSessionCookie(res, token);
+
+    return res.json({
+      success: true,
+      message: "Logged in successfully.",
+      user: result.user,
+      redirectUrl: getFirstAllowedRoute(result.user) || "/",
+      token,
+    });
+  } catch (err) {
+    console.error("[Auth] Login error:", err.message);
+    return res.status(500).json({
       success: false,
-      error: "Invalid User ID or Password.",
+      error: "Authentication failed: " + err.message,
     });
   }
-
-  const token = createSessionToken(username.trim());
-  setSessionCookie(res, token);
-
-  return res.json({
-    success: true,
-    message: "Logged in successfully.",
-    user: {
-      username: AUTH_CREDENTIALS.username,
-    },
-    token,
-  });
 });
 
 /**
@@ -57,20 +65,19 @@ router.post("/logout", (req, res) => {
 /**
  * GET /api/auth/me
  */
-router.get("/me", (req, res) => {
-  const session = getSessionFromRequest(req);
-  if (!session) {
+router.get("/me", async (req, res) => {
+  try {
+    const user = await resolveSessionUser(req);
+    if (!user) {
+      return res.json({ authenticated: false });
+    }
     return res.json({
-      authenticated: false,
+      authenticated: true,
+      user,
     });
+  } catch (err) {
+    return res.json({ authenticated: false });
   }
-
-  return res.json({
-    authenticated: true,
-    user: {
-      username: session.username,
-    },
-  });
 });
 
 module.exports = router;

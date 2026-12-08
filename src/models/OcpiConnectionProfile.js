@@ -24,8 +24,13 @@ const ocpiRoleSchema = new mongoose.Schema(
 
 const ocpiConnectionProfileSchema = new mongoose.Schema(
   {
+    userId: { type: String, default: "SUPER_ADMIN", index: true },
+    assignedUserIds: { type: [String], default: [], index: true },
     name: { type: String, default: "Default Partner" },
     simulatorRole: { type: String, enum: ["CPO", "EMSP"], default: "EMSP", required: true },
+    simulatorCountryCode: { type: String, default: "IN", uppercase: true, trim: true },
+    simulatorPartyId: { type: String, default: "CZS", uppercase: true, trim: true },
+    simulatorBusinessName: { type: String, default: "ChargeRoam" },
     connectionMode: {
       type: String,
       enum: ["HANDSHAKE", "DIRECT_BYPASS"],
@@ -55,7 +60,9 @@ const ocpiConnectionProfileSchema = new mongoose.Schema(
   }
 );
 
+ocpiConnectionProfileSchema.index({ userId: 1, simulatorRole: 1, status: 1 });
 ocpiConnectionProfileSchema.index({ simulatorRole: 1, status: 1 });
 ocpiConnectionProfileSchema.index({ remoteVersionsUrl: 1 });
+ocpiConnectionProfileSchema.index({ localToken: 1 });
 
 module.exports = mongoose.model("OcpiConnectionProfile", ocpiConnectionProfileSchema);

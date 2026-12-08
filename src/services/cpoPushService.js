@@ -24,13 +24,21 @@ const {
  * Push CPO Location(s) directly to a connected partner eMSP Receiver endpoint.
  * OCPI 2.2.1: PUT {locations_receiver_url}/{country_code}/{party_id}/{location_id}
  */
-async function pushLocationsToEmsp({ profileId = null, locationId = null } = {}) {
-  // 1. Resolve CPO connection profile
+async function pushLocationsToEmsp({ userId = null, profileId = null, locationId = null } = {}) {
+  const ownerFilter = userId
+    ? { $or: [{ userId: String(userId) }, { assignedUserIds: String(userId) }] }
+    : {};
+
+  // 1. Resolve CPO connection profile (scoped to owner or shared-with user)
   let profile = null;
   if (profileId && mongoose.isValidObjectId(profileId)) {
-    profile = await OcpiConnectionProfile.findById(profileId);
+    const candidate = await OcpiConnectionProfile.findById(profileId);
+    const assigned = Array.isArray(candidate?.assignedUserIds) ? candidate.assignedUserIds.map(String) : [];
+    if (candidate && (!userId || String(candidate.userId || "SUPER_ADMIN") === String(userId) || assigned.includes(String(userId)))) {
+      profile = candidate;
+    }
   }
-  if (!profile) {
+  if (!profile && !userId) {
     if (state.activeProfileId && mongoose.isValidObjectId(state.activeProfileId)) {
       const active = await OcpiConnectionProfile.findById(state.activeProfileId);
       if (active && active.simulatorRole === "CPO") {
@@ -39,10 +47,10 @@ async function pushLocationsToEmsp({ profileId = null, locationId = null } = {})
     }
   }
   if (!profile) {
-    profile = await OcpiConnectionProfile.findOne({ simulatorRole: "CPO", status: "CONNECTED" }).sort({ updatedAt: -1 });
+    profile = await OcpiConnectionProfile.findOne({ ...ownerFilter, simulatorRole: "CPO", status: "CONNECTED" }).sort({ updatedAt: -1 });
   }
   if (!profile) {
-    profile = await OcpiConnectionProfile.findOne({ simulatorRole: "CPO" }).sort({ updatedAt: -1 });
+    profile = await OcpiConnectionProfile.findOne({ ...ownerFilter, simulatorRole: "CPO" }).sort({ updatedAt: -1 });
   }
 
   if (!profile) {
@@ -84,7 +92,7 @@ async function pushLocationsToEmsp({ profileId = null, locationId = null } = {})
   // 3. Find locations to push from Location Builder inventory
   let locations = [];
   if (getConnectionStatus() === "CONNECTED") {
-    const filter = {};
+    const filter = { ...ownerFilter };
     if (locationId) {
       if (mongoose.isValidObjectId(locationId)) {
         filter.$or = [{ id: locationId }, { _id: locationId }];
@@ -144,6 +152,7 @@ async function pushLocationsToEmsp({ profileId = null, locationId = null } = {})
                       headers: requestHeaders(profile.remoteToken, corrId),
                       timeout: 15000,
                       profileId: profile._id,
+                      userId: profile.userId || userId || null,
                     },
                     cleanTariff
                   );

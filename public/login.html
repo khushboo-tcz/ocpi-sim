@@ -374,7 +374,7 @@
           submitBtn.innerHTML = `<span>Authenticated! Redirecting…</span>`;
           // Find redirect URL from query string
           const params = new URLSearchParams(window.location.search);
-          const returnUrl = params.get("returnUrl") || "/";
+          const returnUrl = params.get("returnUrl") || data.redirectUrl || "/";
           // Redirect safely
           window.location.href = returnUrl;
         } else {

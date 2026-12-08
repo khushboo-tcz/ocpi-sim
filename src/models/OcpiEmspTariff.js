@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 
 const ocpiEmspTariffSchema = new mongoose.Schema(
   {
+    userId: { type: String, default: "SUPER_ADMIN", index: true },
     connectionProfileId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "OcpiConnectionProfile",

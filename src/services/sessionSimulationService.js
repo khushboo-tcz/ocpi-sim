@@ -667,10 +667,14 @@ async function handleStartSessionCommand(payload = {}) {
     last_updated: startDateTime,
   };
 
-  // Save session in DB & memory
+  // Save session in DB & memory (attach connectionProfileId & userId for handshake attribution)
   if (getConnectionStatus() === "CONNECTED") {
     try {
-      const doc = new OcpiSession(sessionObj);
+      const doc = new OcpiSession({
+        ...sessionObj,
+        connectionProfileId: state.activeProfileId || targetLocation.connectionProfileId || null,
+        userId: targetLocation.userId || "SUPER_ADMIN",
+      });
       await doc.save();
       await OcpiLocation.updateOne(
         { id: targetLocation.id, "evses.uid": targetEvse.uid },
@@ -1152,7 +1156,11 @@ async function handleStopSessionCommand(payload = {}) {
 
   if (getConnectionStatus() === "CONNECTED") {
     try {
-      const cdrDoc = new OcpiCdr(cdrObj);
+      const cdrDoc = new OcpiCdr({
+        ...cdrObj,
+        connectionProfileId: state.activeProfileId || activeSimulation.location?.connectionProfileId || null,
+        userId: activeSimulation.location?.userId || "SUPER_ADMIN",
+      });
       await cdrDoc.save();
     } catch (cdrErr) {
       console.warn("[STOP_SESSION] CDR save warning:", cdrErr.message);
