@@ -1981,24 +1981,34 @@
     }
 
     async function loadLocationsForSelect() {
+      const locSelect = document.getElementById("simLocationSelect");
       try {
-        const res = await fetch("/api/cpo/locations");
-        if (!res.ok) return;
+        const res = await fetch("/api/cpo/locations", { cache: "no-store" });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          if (locSelect) locSelect.innerHTML = `<option value="">Error loading locations (HTTP ${res.status}: ${escapeHtml(errData.error || "Forbidden")})</option>`;
+          return;
+        }
         const data = await res.json();
         simulationLocations = data.locations || [];
-        const locSelect = document.getElementById("simLocationSelect");
         if (!simulationLocations.length) {
-          locSelect.innerHTML = `<option value="">No locations available (Create one first)</option>`;
+          locSelect.innerHTML = `<option value="">No locations available (Create or assign one first)</option>`;
+          updateEvseSelect();
           return;
         }
 
+        const prevVal = locSelect.value;
         locSelect.innerHTML = simulationLocations.map(l => `
-        <option value="${l.id}">${escapeHtml(l.name || l.id)} (${l.city || l.id})</option>
+        <option value="${escapeHtml(l.id)}">${escapeHtml(l.name || l.id)} (${escapeHtml(l.city || l.id)})</option>
       `).join("");
+        if (prevVal && simulationLocations.some(l => l.id === prevVal)) {
+          locSelect.value = prevVal;
+        }
 
         updateEvseSelect();
       } catch (err) {
         console.warn("Could not load locations for simulator select:", err);
+        if (locSelect) locSelect.innerHTML = `<option value="">Failed to load locations</option>`;
       }
     }
 
@@ -2045,8 +2055,8 @@
         if (!res.ok || !data.success) throw new Error(data.error || "Failed to set status");
 
         showAlert(`🔌 EVSE '${data.evse_uid}' status set to BLOCKED (Preparing · Gun connected). Dispatched update to EMSP!`, "ok");
-        await fetchLocationsForSelect();
-        await refreshSimulationState();
+        await loadLocationsForSelect();
+        await loadSimulationState();
       } catch (err) {
         showAlert("Could not set preparing status: " + err.message, "danger");
       } finally {
@@ -2410,9 +2420,8 @@
           if (s) openCpoJsonModal(`CPO Session: ${s.id}`, s);
         });
       });
-    });
 
-    tbody.querySelectorAll("button[data-cpo-close-sid]").forEach(btn => {
+      tbody.querySelectorAll("button[data-cpo-close-sid]").forEach(btn => {
       btn.addEventListener("click", async () => {
         const sid = btn.dataset.cpoCloseSid;
         if (!confirm(`Close active CPO session '${sid}' and mark it COMPLETED?`)) return;
@@ -2519,6 +2528,7 @@
         btn.classList.add("active");
         const target = document.getElementById(targetId);
         if (target) target.classList.add("active");
+        if (targetId === "tab-cpo-live") loadLocationsForSelect();
         if (targetId === "tab-cpo-sessions") loadCpoSessions();
         if (targetId === "tab-cpo-cdrs") loadCpoCdrs();
       });
