@@ -1850,6 +1850,51 @@ router.get("/cpo/sessions", async (req, res) => {
   return res.json({ success: true, count: sessions.length, sessions });
 });
 
+// POST /api/cpo/sessions/:id/close - Mark an active CPO session as COMPLETED (and stop active simulation if matching)
+router.post("/cpo/sessions/:id/close", async (req, res) => {
+  const ownerId = getReqUserId(req);
+  const { id } = req.params;
+  const now = new Date().toISOString();
+  try {
+    // If this session is currently running in the live simulator, stop it cleanly first
+    const simState = getActiveSimulationState();
+    if (simState && simState.sessionId === id && simState.status === "ACTIVE") {
+      try {
+        await handleStopSessionCommand({ session_id: id });
+      } catch (_) {}
+    }
+
+    if (getConnectionStatus() === "CONNECTED") {
+      const filter = req.user?.isSuperAdmin ? { id } : { userId: ownerId, id };
+      const doc = await OcpiSession.findOneAndUpdate(
+        filter,
+        { $set: { status: "COMPLETED", end_date_time: now, last_updated: now } },
+        { new: true }
+      );
+      if (!doc) {
+        return res.status(404).json({ success: false, error: `Session '${id}' not found.` });
+      }
+      if (doc.location_id && doc.evse_uid) {
+        await OcpiLocation.updateOne(
+          { id: doc.location_id, "evses.uid": doc.evse_uid },
+          { $set: { "evses.$.status": "AVAILABLE", last_updated: now } }
+        ).catch(() => {});
+      }
+    }
+    const mem = memorySessions.get(id);
+    if (mem) {
+      mem.status = "COMPLETED";
+      mem.end_date_time = now;
+      mem.last_updated = now;
+      memorySessions.set(id, mem);
+    }
+
+    return res.json({ success: true, message: `Session '${id}' marked as COMPLETED.` });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: "Failed to close session: " + err.message });
+  }
+});
+
 // POST /api/cpo/sessions (create/simulate session)
 router.post("/cpo/sessions", async (req, res) => {
   const ownerId = getReqUserId(req);
