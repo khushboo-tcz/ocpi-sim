@@ -119,11 +119,12 @@ async function pushLocationsToEmsp({ userId = null, profileId = null, locationId
   const pushedTariffs = new Set();
 
   for (const loc of locations) {
-    const cleanLoc = toCleanOcpiLocation(loc);
+    const countryCode = (profile.simulatorCountryCode || loc.country_code || simulator.countryCode || "IN").toUpperCase();
+    const partyId = (profile.simulatorPartyId || loc.party_id || simulator.partyId || "CZS").toUpperCase();
+    const cleanLoc = toCleanOcpiLocation({ ...loc, country_code: countryCode, party_id: partyId });
     delete cleanLoc.connectionProfileId;
-
-    const countryCode = cleanLoc.country_code || simulator.countryCode || "IN";
-    const partyId = cleanLoc.party_id || simulator.partyId || "CZS";
+    cleanLoc.country_code = countryCode;
+    cleanLoc.party_id = partyId;
     const locId = cleanLoc.id;
 
     // Push associated tariffs first if partner supports Tariffs RECEIVER
@@ -141,8 +142,10 @@ async function pushLocationsToEmsp({ userId = null, profileId = null, locationId
                 }
                 if (tariffDoc) {
                   const cleanTariff = toCleanOcpiTariff(tariffDoc);
-                  const tCountry = cleanTariff.country_code || countryCode;
-                  const tParty = cleanTariff.party_id || partyId;
+                  const tCountry = countryCode;
+                  const tParty = partyId;
+                  cleanTariff.country_code = tCountry;
+                  cleanTariff.party_id = tParty;
                   const tariffPutUrl = `${tariffsReceiverUrl}/${encodeURIComponent(tCountry)}/${encodeURIComponent(tParty)}/${encodeURIComponent(cleanTariff.id)}`;
                   const corrId = crypto.randomUUID();
                   await trackedRequest(

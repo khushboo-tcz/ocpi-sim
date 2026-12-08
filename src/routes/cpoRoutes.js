@@ -45,6 +45,15 @@ router.use((req, res, next) => {
   next();
 });
 
+function applyHandshakePartyIdentity(obj, req) {
+  if (!obj) return obj;
+  const cc = req.connectionProfile?.simulatorCountryCode;
+  const pid = req.connectionProfile?.simulatorPartyId;
+  if (cc) obj.country_code = String(cc).toUpperCase();
+  if (pid) obj.party_id = String(pid).toUpperCase();
+  return obj;
+}
+
 /* -------------------------------------------------------------------------- */
 /* LOCATIONS MODULE (CPO SENDER)                                              */
 /* -------------------------------------------------------------------------- */
@@ -76,13 +85,13 @@ const cpoLocationsHandler = async (req, res) => {
         .skip(offset)
         .limit(limit)
         .lean();
-      locations = docs.map(toCleanOcpiLocation);
+      locations = docs.map((d) => toCleanOcpiLocation(applyHandshakePartyIdentity({ ...d }, req)));
     } else {
       let list = Array.from(memoryLocations.values());
       if (date_from) list = list.filter((l) => l.last_updated >= date_from);
       if (date_to) list = list.filter((l) => l.last_updated <= date_to);
       total = list.length;
-      locations = list.slice(offset, offset + limit).map(toCleanOcpiLocation);
+      locations = list.slice(offset, offset + limit).map((d) => toCleanOcpiLocation(applyHandshakePartyIdentity({ ...d }, req)));
     }
 
     res.set("X-Total-Count", String(total));
@@ -104,10 +113,10 @@ const cpoSingleLocationHandler = async (req, res) => {
     let loc = null;
     if (getConnectionStatus() === "CONNECTED") {
       const doc = await OcpiLocation.findOne({ id: location_id }).lean();
-      if (doc) loc = toCleanOcpiLocation(doc);
+      if (doc) loc = toCleanOcpiLocation(applyHandshakePartyIdentity({ ...doc }, req));
     } else {
       const mem = memoryLocations.get(location_id);
-      if (mem) loc = toCleanOcpiLocation(mem);
+      if (mem) loc = toCleanOcpiLocation(applyHandshakePartyIdentity({ ...mem }, req));
     }
 
     if (!loc) {
@@ -127,10 +136,10 @@ const cpoEvseHandler = async (req, res) => {
     let loc = null;
     if (getConnectionStatus() === "CONNECTED") {
       const doc = await OcpiLocation.findOne({ id: location_id }).lean();
-      if (doc) loc = toCleanOcpiLocation(doc);
+      if (doc) loc = toCleanOcpiLocation(applyHandshakePartyIdentity({ ...doc }, req));
     } else {
       const mem = memoryLocations.get(location_id);
-      if (mem) loc = toCleanOcpiLocation(mem);
+      if (mem) loc = toCleanOcpiLocation(applyHandshakePartyIdentity({ ...mem }, req));
     }
 
     if (!loc) {
@@ -154,10 +163,10 @@ const cpoConnectorHandler = async (req, res) => {
     let loc = null;
     if (getConnectionStatus() === "CONNECTED") {
       const doc = await OcpiLocation.findOne({ id: location_id }).lean();
-      if (doc) loc = toCleanOcpiLocation(doc);
+      if (doc) loc = toCleanOcpiLocation(applyHandshakePartyIdentity({ ...doc }, req));
     } else {
       const mem = memoryLocations.get(location_id);
-      if (mem) loc = toCleanOcpiLocation(mem);
+      if (mem) loc = toCleanOcpiLocation(applyHandshakePartyIdentity({ ...mem }, req));
     }
 
     if (!loc) {
@@ -209,13 +218,13 @@ router.get("/tariffs", validateOcpiAuth, async (req, res) => {
         .skip(offset)
         .limit(limit)
         .lean();
-      tariffs = docs.map(toCleanOcpiTariff);
+      tariffs = docs.map((t) => toCleanOcpiTariff(applyHandshakePartyIdentity({ ...t }, req)));
     } else {
       let list = Array.from(memoryTariffs.values());
       if (date_from) list = list.filter((t) => t.last_updated >= date_from);
       if (date_to) list = list.filter((t) => t.last_updated <= date_to);
       total = list.length;
-      tariffs = list.slice(offset, offset + limit).map(toCleanOcpiTariff);
+      tariffs = list.slice(offset, offset + limit).map((t) => toCleanOcpiTariff(applyHandshakePartyIdentity({ ...t }, req)));
     }
 
     res.set("X-Total-Count", String(total));
