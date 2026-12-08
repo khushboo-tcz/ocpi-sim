@@ -5,32 +5,66 @@ const { OcpiLocation } = require("../models/OcpiLocation");
 const OcpiSession = require("../models/OcpiSession");
 const OcpiCdr = require("../models/OcpiCdr");
 const OcpiConnectionProfile = require("../models/OcpiConnectionProfile");
+const OcpiEndpoint = require("../models/OcpiEndpoint");
 
-async function getActiveCpoHandshakeIdentity(fallbackLocation = null) {
+async function resolveActiveCpoContext(profileId = null, fallbackLocation = null) {
+  let profile = null;
+  let endpoints = [];
+
   if (getConnectionStatus() === "CONNECTED") {
     try {
-      let profile = null;
-      if (state.activeProfileId && mongoose.isValidObjectId(state.activeProfileId)) {
-        const candidate = await OcpiConnectionProfile.findById(state.activeProfileId).lean();
-        if (candidate && candidate.simulatorRole === "CPO") profile = candidate;
+      const candidateId = profileId || fallbackLocation?.connectionProfileId || state.activeProfileId;
+      if (candidateId && mongoose.isValidObjectId(candidateId)) {
+        const cand = await OcpiConnectionProfile.findById(candidateId).lean();
+        if (cand && cand.simulatorRole === "CPO") profile = cand;
       }
       if (!profile) {
         profile = await OcpiConnectionProfile.findOne({ simulatorRole: "CPO", status: "CONNECTED" })
           .sort({ updatedAt: -1 })
           .lean();
       }
-      if (profile && (profile.simulatorPartyId || profile.simulatorCountryCode)) {
-        return {
-          countryCode: (profile.simulatorCountryCode || simulator.countryCode || fallbackLocation?.country_code || "IN").toUpperCase(),
-          partyId: (profile.simulatorPartyId || simulator.partyId || fallbackLocation?.party_id || "CZS").toUpperCase(),
-        };
+      if (!profile) {
+        profile = await OcpiConnectionProfile.findOne({ simulatorRole: "CPO" })
+          .sort({ updatedAt: -1 })
+          .lean();
       }
-    } catch (_) {}
+      if (profile) {
+        endpoints = await OcpiEndpoint.find({ profileId: profile._id }).lean();
+      }
+    } catch (_) { }
   }
-  return {
-    countryCode: (simulator.countryCode || fallbackLocation?.country_code || "IN").toUpperCase(),
-    partyId: (simulator.partyId || fallbackLocation?.party_id || "CZS").toUpperCase(),
+
+  const pickEp = (identifier, preferRole = "RECEIVER") => {
+    const src = endpoints.length ? endpoints : (state.partnerEndpoints || []);
+    const exact = src.find((e) => e.identifier === identifier && e.role === preferRole);
+    if (exact?.url) return exact.url.replace(/\/+$/, "");
+    const any = src.find((e) => e.identifier === identifier);
+    return any?.url ? any.url.replace(/\/+$/, "") : null;
   };
+
+  return {
+    profile,
+    countryCode: (profile?.simulatorCountryCode || simulator.countryCode || fallbackLocation?.country_code || "IN").toUpperCase(),
+    partyId: (profile?.simulatorPartyId || simulator.partyId || fallbackLocation?.party_id || "CZS").toUpperCase(),
+    remoteToken: profile?.remoteToken || state.remoteToken || CONFIG.localToken,
+    tokenHeaderFormat: profile?.tokenHeaderFormat || simulationConfig.tokenHeaderFormat || "BASE64",
+    emspLocationsUrl:
+      (simulationConfig.emspLocationsUrl ? simulationConfig.emspLocationsUrl.replace(/\/+$/, "") : null) ||
+      pickEp("locations", "RECEIVER") ||
+      (profile?.partnerLocationsUrl ? profile.partnerLocationsUrl.replace(/\/+$/, "") : null) ||
+      (state.partnerLocationsUrl ? state.partnerLocationsUrl.replace(/\/+$/, "") : null),
+    emspSessionsUrl:
+      (simulationConfig.emspSessionsUrl ? simulationConfig.emspSessionsUrl.replace(/\/+$/, "") : null) ||
+      pickEp("sessions", "RECEIVER"),
+    emspCdrsUrl:
+      (simulationConfig.emspCdrsUrl ? simulationConfig.emspCdrsUrl.replace(/\/+$/, "") : null) ||
+      pickEp("cdrs", "RECEIVER"),
+  };
+}
+
+async function getActiveCpoHandshakeIdentity(fallbackLocation = null, profileId = null) {
+  const ctx = await resolveActiveCpoContext(profileId, fallbackLocation);
+  return { countryCode: ctx.countryCode, partyId: ctx.partyId };
 }
 const {
   CONFIG,
@@ -243,10 +277,10 @@ function getDiscoveredEmspLocationsUrl() {
   return fallback && fallback.url ? fallback.url.replace(/\/+$/, "") : null;
 }
 
-function getAuthHeaders() {
+function getAuthHeaders(overrideToken = null, overrideFormat = null) {
   const customToken = simulationConfig.outboundAuthToken;
-  const token = customToken || state.remoteToken || CONFIG.localToken;
-  const format = simulationConfig.tokenHeaderFormat || "BASE64";
+  const token = customToken || overrideToken || state.remoteToken || CONFIG.localToken;
+  const format = simulationConfig.outboundAuthToken ? (simulationConfig.tokenHeaderFormat || "BASE64") : (overrideFormat || simulationConfig.tokenHeaderFormat || "BASE64");
 
   const cleanToken = String(token || "")
     .trim()
@@ -330,7 +364,7 @@ function toCleanOcpiEvse(evse, parentLocation) {
   return omitNulls(raw);
 }
 
-async function pushEvseStatusUpdate({ location, evse, newStatus, trigger }) {
+async function pushEvseStatusUpdate({ location, evse, newStatus, trigger, profileId = null }) {
   if (!location || !evse) return null;
 
   const now = new Date().toISOString();
@@ -365,19 +399,19 @@ async function pushEvseStatusUpdate({ location, evse, newStatus, trigger }) {
   // 3. Prepare complete, clean EVSE object per OCPI 2.2.1
   const cleanEvse = toCleanOcpiEvse(evse, location);
 
-  // 4. Resolve EMSP Locations endpoint: PUT /locations/{country_code}/{party_id}/{location_id}/{evse_uid}
-  const emspLocationsBase = getDiscoveredEmspLocationsUrl();
-  const cpoIdentity = await getActiveCpoHandshakeIdentity(location);
-  const countryCode = cpoIdentity.countryCode;
-  const partyId = cpoIdentity.partyId;
+  // 4. Resolve EMSP Locations endpoint & CPO handshake identity directly from DB/profile
+  const ctx = await resolveActiveCpoContext(profileId, location);
+  const emspLocationsBase = ctx.emspLocationsUrl;
+  const countryCode = ctx.countryCode;
+  const partyId = ctx.partyId;
   const locationId = location.id;
   const evseUid = evse.uid;
 
   if (emspLocationsBase) {
     const putUrl = `${emspLocationsBase}/${encodeURIComponent(countryCode)}/${encodeURIComponent(partyId)}/${encodeURIComponent(locationId)}/${encodeURIComponent(evseUid)}`;
-    const authHeaders = getAuthHeaders();
+    const authHeaders = getAuthHeaders(ctx.remoteToken, ctx.tokenHeaderFormat);
     try {
-      const res = await trackedRequest("PUT", putUrl, { headers: cleanHeadersForHttp(authHeaders), timeout: 6000 }, cleanEvse);
+      const res = await trackedRequest("PUT", putUrl, { headers: cleanHeadersForHttp(authHeaders), timeout: 6000, profileId: ctx.profile?._id || null, userId: ctx.profile?.userId || null }, cleanEvse);
       logSimulationOperation({
         type: "EVSE_PUT",
         method: "PUT",
@@ -420,7 +454,7 @@ async function pushEvseStatusUpdate({ location, evse, newStatus, trigger }) {
   }
 }
 
-async function setEvseStatus({ locationId, evseUid, status = "BLOCKED", trigger = "MANUAL_PREPARING_GUN_CONNECTED" }) {
+async function setEvseStatus({ locationId, evseUid, status = "BLOCKED", trigger = "MANUAL_PREPARING_GUN_CONNECTED", profileId = null }) {
   if (!locationId) {
     return { success: false, error: "locationId is required" };
   }
@@ -449,6 +483,7 @@ async function setEvseStatus({ locationId, evseUid, status = "BLOCKED", trigger 
     evse,
     newStatus: status,
     trigger,
+    profileId,
   });
 
   return {

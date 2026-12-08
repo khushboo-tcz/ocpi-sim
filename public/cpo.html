@@ -1731,10 +1731,11 @@
       btn.textContent = "Setting BLOCKED…";
     }
     try {
+      const activePid = new URLSearchParams(window.location.search).get("profileId") || undefined;
       const res = await fetch(`/api/cpo/locations/${encodeURIComponent(locId)}/evses/${encodeURIComponent(evseUid || "")}/status`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "BLOCKED", trigger: "MANUAL_PREPARING_GUN_CONNECTED" })
+        body: JSON.stringify({ status: "BLOCKED", trigger: "MANUAL_PREPARING_GUN_CONNECTED", profileId: activePid })
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || "Failed to set status");

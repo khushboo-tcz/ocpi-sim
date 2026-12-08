@@ -1713,12 +1713,13 @@ router.post(
       const evseUid = req.params.evseUid || req.body?.evse_uid || req.body?.evseUid;
       const status = req.body?.status || "BLOCKED";
       const trigger = req.body?.trigger || (status === "BLOCKED" ? "MANUAL_PREPARING_GUN_CONNECTED" : "MANUAL_STATUS_CHANGE");
+      const profileId = req.body?.profileId || req.query?.profileId || null;
 
       if (!locationId) {
         return res.status(400).json({ success: false, error: "location_id is required." });
       }
 
-      const outcome = await setEvseStatus({ locationId, evseUid, status, trigger });
+      const outcome = await setEvseStatus({ locationId, evseUid, status, trigger, profileId });
       if (!outcome.success) {
         return res.status(404).json(outcome);
       }
