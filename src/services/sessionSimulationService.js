@@ -4,6 +4,34 @@ const { getConnectionStatus } = require("../db/connection");
 const { OcpiLocation } = require("../models/OcpiLocation");
 const OcpiSession = require("../models/OcpiSession");
 const OcpiCdr = require("../models/OcpiCdr");
+const OcpiConnectionProfile = require("../models/OcpiConnectionProfile");
+
+async function getActiveCpoHandshakeIdentity(fallbackLocation = null) {
+  if (getConnectionStatus() === "CONNECTED") {
+    try {
+      let profile = null;
+      if (state.activeProfileId && mongoose.isValidObjectId(state.activeProfileId)) {
+        const candidate = await OcpiConnectionProfile.findById(state.activeProfileId).lean();
+        if (candidate && candidate.simulatorRole === "CPO") profile = candidate;
+      }
+      if (!profile) {
+        profile = await OcpiConnectionProfile.findOne({ simulatorRole: "CPO", status: "CONNECTED" })
+          .sort({ updatedAt: -1 })
+          .lean();
+      }
+      if (profile && (profile.simulatorPartyId || profile.simulatorCountryCode)) {
+        return {
+          countryCode: (profile.simulatorCountryCode || simulator.countryCode || fallbackLocation?.country_code || "IN").toUpperCase(),
+          partyId: (profile.simulatorPartyId || simulator.partyId || fallbackLocation?.party_id || "CZS").toUpperCase(),
+        };
+      }
+    } catch (_) {}
+  }
+  return {
+    countryCode: (simulator.countryCode || fallbackLocation?.country_code || "IN").toUpperCase(),
+    partyId: (simulator.partyId || fallbackLocation?.party_id || "CZS").toUpperCase(),
+  };
+}
 const {
   CONFIG,
   state,
@@ -339,8 +367,9 @@ async function pushEvseStatusUpdate({ location, evse, newStatus, trigger }) {
 
   // 4. Resolve EMSP Locations endpoint: PUT /locations/{country_code}/{party_id}/{location_id}/{evse_uid}
   const emspLocationsBase = getDiscoveredEmspLocationsUrl();
-  const countryCode = location.country_code || simulator.countryCode || "IN";
-  const partyId = location.party_id || simulator.partyId || "CZK";
+  const cpoIdentity = await getActiveCpoHandshakeIdentity(location);
+  const countryCode = cpoIdentity.countryCode;
+  const partyId = cpoIdentity.partyId;
   const locationId = location.id;
   const evseUid = evse.uid;
 
@@ -405,7 +434,7 @@ async function setEvseStatus({ locationId, evseUid, status = "BLOCKED", trigger 
   if (evseUid) {
     evse = evses.find(
       (e) => (e.uid && e.uid.toUpperCase() === String(evseUid).toUpperCase().trim()) ||
-             (e.evse_id && e.evse_id.toUpperCase() === String(evseUid).toUpperCase().trim())
+        (e.evse_id && e.evse_id.toUpperCase() === String(evseUid).toUpperCase().trim())
     );
   } else {
     evse = evses[0];
@@ -631,10 +660,12 @@ async function handleStartSessionCommand(payload = {}) {
   const sessionId = `SES-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   const startDateTime = new Date().toISOString();
 
+  const cpoIdentity = await getActiveCpoHandshakeIdentity(targetLocation);
+
   // Create standard OCPI 2.2.1 Session object
   const sessionObj = {
-    country_code: targetLocation.country_code || simulator.countryCode,
-    party_id: targetLocation.party_id || simulator.partyId,
+    country_code: cpoIdentity.countryCode,
+    party_id: cpoIdentity.partyId,
     id: sessionId,
     start_date_time: startDateTime,
     end_date_time: null,
@@ -1106,9 +1137,10 @@ async function handleStopSessionCommand(payload = {}) {
   const evse = (loc.evses || []).find((e) => e.uid === session.evse_uid) || {};
   const connector = (evse.connectors || []).find((c) => String(c.id) === String(session.connector_id)) || {};
 
+  const cpoIdentity = await getActiveCpoHandshakeIdentity(activeSimulation.location);
   const cdrObj = {
-    country_code: session.country_code || simulator.countryCode,
-    party_id: session.party_id || simulator.partyId,
+    country_code: cpoIdentity.countryCode || session.country_code || simulator.countryCode,
+    party_id: cpoIdentity.partyId || session.party_id || simulator.partyId,
     id: cdrId,
     start_date_time: session.start_date_time,
     end_date_time: stopDateTime,
