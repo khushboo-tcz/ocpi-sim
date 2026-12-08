@@ -695,7 +695,9 @@ async function handleStartSessionCommand(payload = {}) {
   const sessionId = `SES-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   const startDateTime = new Date().toISOString();
 
-  const cpoIdentity = await getActiveCpoHandshakeIdentity(targetLocation);
+  const ctx = await resolveActiveCpoContext(payload._profileId || null, targetLocation);
+  const cpoIdentity = { countryCode: ctx.countryCode, partyId: ctx.partyId };
+  activeSimulation.profileId = ctx.profile?._id || payload._profileId || null;
 
   // Create standard OCPI 2.2.1 Session object
   const sessionObj = {
@@ -788,12 +790,12 @@ async function handleStartSessionCommand(payload = {}) {
   const successMessage = `Command START_SESSION accepted. Session ${sessionId} started on EVSE ${targetEvse.uid}, connector ${targetConnector.id}.`;
 
   // 1. Send Session PUT to EMSP
-  const emspSessionsBase = getDiscoveredEmspSessionsUrl();
+  const emspSessionsBase = ctx.emspSessionsUrl || getDiscoveredEmspSessionsUrl();
   if (emspSessionsBase) {
     const putUrl = `${emspSessionsBase}/${sessionObj.country_code}/${sessionObj.party_id}/${sessionObj.id}`;
-    const authHeaders = getAuthHeaders();
+    const authHeaders = getAuthHeaders(ctx.remoteToken, ctx.tokenHeaderFormat);
     try {
-      const res = await trackedRequest("PUT", putUrl, { headers: cleanHeadersForHttp(authHeaders), timeout: 6000 }, sessionObj);
+      const res = await trackedRequest("PUT", putUrl, { headers: cleanHeadersForHttp(authHeaders), timeout: 6000, profileId: ctx.profile?._id || null, userId: ctx.profile?.userId || null }, sessionObj);
       logSimulationOperation({
         type: "SESSION_PUT",
         method: "PUT",
@@ -838,6 +840,7 @@ async function handleStartSessionCommand(payload = {}) {
     evse: targetEvse,
     newStatus: "CHARGING",
     trigger: "START_SESSION",
+    profileId: ctx.profile?._id || payload._profileId || null,
   });
 
   // 2. Send Async Command Callback to response_url per OCPI 2.2.1 Section 6.1.1
@@ -848,7 +851,8 @@ async function handleStartSessionCommand(payload = {}) {
           result: "ACCEPTED",
           message: [{ language: "en", text: successMessage }],
         };
-        await trackedRequest("POST", responseUrl, { headers: getAuthHeaders(), timeout: 10000 }, callbackResult);
+        const cbHeaders = getAuthHeaders(ctx.remoteToken, ctx.tokenHeaderFormat);
+        await trackedRequest("POST", responseUrl, { headers: cleanHeadersForHttp(cbHeaders), timeout: 10000, profileId: ctx.profile?._id || null, userId: ctx.profile?.userId || null }, callbackResult);
         log(`[START_SESSION Callback] Dispatched callback to ${responseUrl}`, { sessionId });
       } catch (cbErr) {
         console.warn(`[START_SESSION Callback] Failed to deliver callback:`, cbErr.message);
@@ -946,12 +950,13 @@ function startPeriodicSimulationTimer(sessionObj) {
       }
 
       // Dispatch Session PATCH to EMSP
-      const emspSessionsBase = getDiscoveredEmspSessionsUrl();
+      const tickCtx = await resolveActiveCpoContext(activeSimulation.profileId || null, activeSimulation.targetLocation || null);
+      const emspSessionsBase = tickCtx.emspSessionsUrl || getDiscoveredEmspSessionsUrl();
       if (emspSessionsBase) {
         const patchUrl = `${emspSessionsBase}/${sessionObj.country_code}/${sessionObj.party_id}/${sessionObj.id}`;
-        const authHeaders = getAuthHeaders();
+        const authHeaders = getAuthHeaders(tickCtx.remoteToken, tickCtx.tokenHeaderFormat);
         try {
-          const res = await trackedRequest("PATCH", patchUrl, { headers: cleanHeadersForHttp(authHeaders), timeout: 8000 }, patchPayload);
+          const res = await trackedRequest("PATCH", patchUrl, { headers: cleanHeadersForHttp(authHeaders), timeout: 8000, profileId: tickCtx.profile?._id || null, userId: tickCtx.profile?.userId || null }, patchPayload);
           logSimulationOperation({
             type: "SESSION_PATCH",
             method: "PATCH",
@@ -1118,12 +1123,13 @@ async function handleStopSessionCommand(payload = {}) {
   activeSimulation.sessionObj = updatedSession;
 
   // 4. Send final Session PATCH to EMSP
-  const emspSessionsBase = getDiscoveredEmspSessionsUrl();
+  const stopCtx = await resolveActiveCpoContext(payload._profileId || activeSimulation.profileId || null, activeSimulation.targetLocation || null);
+  const emspSessionsBase = stopCtx.emspSessionsUrl || getDiscoveredEmspSessionsUrl();
   if (emspSessionsBase) {
     const finalPatchUrl = `${emspSessionsBase}/${updatedSession.country_code}/${updatedSession.party_id}/${updatedSession.id}`;
-    const authHeaders = getAuthHeaders();
+    const authHeaders = getAuthHeaders(stopCtx.remoteToken, stopCtx.tokenHeaderFormat);
     try {
-      const res = await trackedRequest("PATCH", finalPatchUrl, { headers: cleanHeadersForHttp(authHeaders), timeout: 6000 }, finalPatch);
+      const res = await trackedRequest("PATCH", finalPatchUrl, { headers: cleanHeadersForHttp(authHeaders), timeout: 6000, profileId: stopCtx.profile?._id || null, userId: stopCtx.profile?.userId || null }, finalPatch);
       logSimulationOperation({
         type: "FINAL_PATCH",
         method: "PATCH",
@@ -1235,11 +1241,11 @@ async function handleStopSessionCommand(payload = {}) {
   }
 
   // 6. Submit CDR via POST /cdrs to EMSP
-  const emspCdrsBase = getDiscoveredEmspCdrsUrl();
+  const emspCdrsBase = stopCtx.emspCdrsUrl || getDiscoveredEmspCdrsUrl();
   if (emspCdrsBase) {
-    const authHeaders = getAuthHeaders();
+    const authHeaders = getAuthHeaders(stopCtx.remoteToken, stopCtx.tokenHeaderFormat);
     try {
-      const res = await trackedRequest("POST", emspCdrsBase, { headers: cleanHeadersForHttp(authHeaders), timeout: 6000 }, cdrObj);
+      const res = await trackedRequest("POST", emspCdrsBase, { headers: cleanHeadersForHttp(authHeaders), timeout: 6000, profileId: stopCtx.profile?._id || null, userId: stopCtx.profile?.userId || null }, cdrObj);
       logSimulationOperation({
         type: "CDR_POST",
         method: "POST",
@@ -1286,7 +1292,8 @@ async function handleStopSessionCommand(payload = {}) {
           result: "ACCEPTED",
           message: [{ language: "en", text: `Session ${sessionId} stopped successfully. CDR ${cdrId} generated.` }],
         };
-        await trackedRequest("POST", responseUrl, { headers: getAuthHeaders(), timeout: 10000 }, callbackResult);
+        const stopCbHeaders = getAuthHeaders(stopCtx.remoteToken, stopCtx.tokenHeaderFormat);
+        await trackedRequest("POST", responseUrl, { headers: cleanHeadersForHttp(stopCbHeaders), timeout: 10000, profileId: stopCtx.profile?._id || null, userId: stopCtx.profile?.userId || null }, callbackResult);
         log(`[STOP_SESSION Callback] Dispatched callback to ${responseUrl}`, { sessionId, cdrId });
       } catch (cbErr) {
         console.warn(`[STOP_SESSION Callback] Failed to deliver callback:`, cbErr.message);

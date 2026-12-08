@@ -552,12 +552,12 @@ async function handleCpoCommand(commandName, req, res) {
 
   // 2. Delegate START_SESSION and STOP_SESSION to Session Simulation Lifecycle Service
   if (commandName === "START_SESSION") {
-    const outcome = await handleStartSessionCommand(payload);
+    const outcome = await handleStartSessionCommand({ ...payload, _profileId: req.connectionProfileId || null });
     return res.json(ocpiResponse(outcome.response));
   }
 
   if (commandName === "STOP_SESSION") {
-    const outcome = await handleStopSessionCommand(payload);
+    const outcome = await handleStopSessionCommand({ ...payload, _profileId: req.connectionProfileId || null });
     return res.json(ocpiResponse(outcome.response));
   }
 
