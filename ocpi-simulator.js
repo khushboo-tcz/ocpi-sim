@@ -30,6 +30,7 @@ const emspRoutes = require("./src/routes/emspRoutes");
 const uiRoutes = require("./src/routes/uiRoutes");
 const authRoutes = require("./src/routes/authRoutes");
 const userAdminRoutes = require("./src/routes/userAdminRoutes");
+const bugRoutes = require("./src/routes/bugRoutes");
 const { authMiddleware, isAuthenticated } = require("./src/services/authService");
 
 const app = express();
@@ -67,6 +68,7 @@ app.get("/logs", (req, res) => res.sendFile(path.join(__dirname, "public", "logs
 app.get("/cpo-locations", (req, res) => res.sendFile(path.join(__dirname, "public", "cpo-locations.html")));
 app.get("/location-builder", (req, res) => res.sendFile(path.join(__dirname, "public", "cpo-locations.html")));
 app.get("/users", (req, res) => res.sendFile(path.join(__dirname, "public", "users.html")));
+app.get("/bugs", (req, res) => res.sendFile(path.join(__dirname, "public", "bugs.html")));
 
 // Swagger UI and OpenAPI 3.0 Documentation Endpoints
 const swaggerCustomCss = `
@@ -231,6 +233,7 @@ app.use("/ocpi/emsp/2.2", emspRoutes);
 
 // 4. Simulator UI & Internal Management APIs
 app.use("/api/admin/users", userAdminRoutes);
+app.use("/api/bugs", bugRoutes);
 app.use("/api", uiRoutes);
 
 /* -------------------------------------------------------------------------- */

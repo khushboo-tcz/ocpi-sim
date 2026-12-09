@@ -1906,7 +1906,7 @@ router.post("/cpo/sessions/:id/close", async (req, res) => {
     if (simState && simState.sessionId === id && simState.status === "ACTIVE") {
       try {
         await handleStopSessionCommand({ session_id: id });
-      } catch (_) {}
+      } catch (_) { }
     }
 
     if (getConnectionStatus() === "CONNECTED") {
@@ -1923,7 +1923,7 @@ router.post("/cpo/sessions/:id/close", async (req, res) => {
         await OcpiLocation.updateOne(
           { id: doc.location_id, "evses.uid": doc.evse_uid },
           { $set: { "evses.$.status": "AVAILABLE", last_updated: now } }
-        ).catch(() => {});
+        ).catch(() => { });
       }
     }
     const mem = memorySessions.get(id);
