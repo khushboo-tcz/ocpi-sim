@@ -26,7 +26,7 @@ function escapeRegex(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function formatBug(doc) {
+function formatBug(doc, includeAttachmentData = false) {
   return {
     id: String(doc._id),
     bugKey: doc.bugKey,
@@ -38,6 +38,15 @@ function formatBug(doc) {
     description: doc.description || "",
     expectedBehavior: doc.expectedBehavior || "",
     actualBehavior: doc.actualBehavior || "",
+    attachments: Array.isArray(doc.attachments)
+      ? doc.attachments.map((a, idx) => ({
+          index: idx,
+          name: a.name || `screenshot-${idx + 1}.png`,
+          mimeType: a.mimeType || "image/png",
+          sizeBytes: a.sizeBytes || 0,
+          ...(includeAttachmentData ? { dataUrl: a.dataUrl } : {}),
+        }))
+      : [],
     reportedByUserId: doc.reportedByUserId,
     reportedByUsername: doc.reportedByUsername,
     reportedByName: doc.reportedByName || doc.reportedByUsername,
@@ -123,6 +132,7 @@ router.get("/", async (req, res) => {
       BugReport.countDocuments({ status: "IN_PROGRESS" }),
       BugReport.countDocuments({ status: "RESOLVED" }),
       BugReport.find(query)
+        .select("-attachments.dataUrl")
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -130,7 +140,7 @@ router.get("/", async (req, res) => {
     ]);
 
     return res.json({
-      bugs: docs.map(formatBug),
+      bugs: docs.map((d) => formatBug(d, false)),
       stats: {
         total: totalAll,
         open: openCount,
@@ -145,6 +155,42 @@ router.get("/", async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ error: "Failed to load bug reports: " + err.message });
+  }
+});
+
+// GET /api/bugs/:id/attachments/:index - Retrieve a specific uploaded image from MongoDB on demand
+router.get("/:id/attachments/:index", async (req, res) => {
+  if (!requireDb(res)) return;
+
+  const { id } = req.params;
+  const idx = parseInt(req.params.index, 10);
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ error: "Invalid bug ID." });
+  }
+  if (isNaN(idx) || idx < 0) {
+    return res.status(400).json({ error: "Invalid attachment index." });
+  }
+
+  try {
+    const bug = await BugReport.findById(id).select("bugKey attachments").lean();
+    if (!bug) {
+      return res.status(404).json({ error: "Bug report not found." });
+    }
+    const att = Array.isArray(bug.attachments) ? bug.attachments[idx] : null;
+    if (!att || !att.dataUrl) {
+      return res.status(404).json({ error: "Attachment not found." });
+    }
+
+    return res.json({
+      bugKey: bug.bugKey,
+      index: idx,
+      name: att.name || `screenshot-${idx + 1}.png`,
+      mimeType: att.mimeType || "image/png",
+      sizeBytes: att.sizeBytes || 0,
+      dataUrl: att.dataUrl,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: "Failed to retrieve attachment: " + err.message });
   }
 });
 
@@ -170,6 +216,30 @@ router.post("/", async (req, res) => {
 
     const category = VALID_CATEGORIES.has(categoryRaw) ? categoryRaw : "OTHER";
     const severity = VALID_SEVERITIES.has(severityRaw) ? severityRaw : "MEDIUM";
+
+    // Validate optional image attachments (max 2 images, <= 2MB each)
+    const rawAttachments = Array.isArray(req.body?.attachments) ? req.body.attachments : [];
+    if (rawAttachments.length > 2) {
+      return res.status(400).json({ error: "You can attach at most 2 images per bug report." });
+    }
+    const attachments = [];
+    for (const item of rawAttachments) {
+      const dataUrl = String(item?.dataUrl || "").trim();
+      if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(dataUrl)) {
+        return res.status(400).json({ error: "Invalid image attachment format. Only PNG, JPG, WEBP, or GIF images are allowed." });
+      }
+      if (dataUrl.length > 2.8 * 1024 * 1024) {
+        return res.status(400).json({ error: `Image "${item?.name || "screenshot"}" exceeds the 2 MB per-image limit.` });
+      }
+      const mimeMatch = dataUrl.match(/^data:(image\/[a-z0-9+.-]+);base64,/i);
+      attachments.push({
+        name: String(item?.name || "screenshot.png").trim().slice(0, 180),
+        mimeType: mimeMatch ? mimeMatch[1].toLowerCase() : "image/png",
+        dataUrl,
+        sizeBytes: Math.round((dataUrl.length * 3) / 4),
+      });
+    }
+
     const bugKey = await generateNextBugKey();
 
     const doc = await BugReport.create({
@@ -182,6 +252,7 @@ router.post("/", async (req, res) => {
       description: description.slice(0, 4000),
       expectedBehavior,
       actualBehavior,
+      attachments,
       reportedByUserId: req.user?.id || "SUPER_ADMIN",
       reportedByUsername: req.user?.username || "unknown",
       reportedByName: req.user?.displayName || req.user?.username || "Unknown",

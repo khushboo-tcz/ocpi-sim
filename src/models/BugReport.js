@@ -68,6 +68,17 @@ const bugReportSchema = new mongoose.Schema(
       default: "",
       maxlength: 2000,
     },
+    attachments: {
+      type: [
+        {
+          name: { type: String, trim: true, maxlength: 180 },
+          mimeType: { type: String, trim: true, maxlength: 60 },
+          dataUrl: { type: String, required: true },
+          sizeBytes: { type: Number, default: 0 },
+        },
+      ],
+      default: [],
+    },
     reportedByUserId: {
       type: String,
       required: true,

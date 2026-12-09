@@ -193,6 +193,43 @@
     .alert.bad { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; }
     .empty-state { text-align: center; padding: 48px 20px; background: white; border: 1px solid var(--border); border-radius: 12px; color: var(--muted); }
 
+    /* Screenshot Upload & Gallery */
+    .upload-dropzone {
+      border: 1.5px dashed #94a3b8; border-radius: 10px; padding: 14px; text-align: center;
+      background: #f8fafc; cursor: pointer; transition: all 0.15s ease; font-size: 12.5px; color: #475569;
+    }
+    .upload-dropzone:hover, .upload-dropzone.dragover { border-color: #2563eb; background: #eff6ff; color: #1e40af; }
+    .thumb-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+    .thumb-item {
+      position: relative; width: 96px; height: 72px; border-radius: 8px; overflow: hidden;
+      border: 1px solid #cbd5e1; background: #0f172a;
+    }
+    .thumb-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .thumb-remove {
+      position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.85); color: white; border: 0; padding: 0; font-size: 11px;
+      line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+    .thumb-remove:hover { background: #dc2626; }
+    .bug-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .bug-attach-pill {
+      display: inline-flex; align-items: center; gap: 8px; padding: 6px 11px;
+      border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc;
+      font-size: 12px; color: #1e293b;
+    }
+    .bug-attach-pill .att-name { max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .bug-attach-pill .att-size { font-size: 11px; color: #64748b; }
+    .lightbox-card {
+      background: #0f172a; border-radius: 12px; max-width: 92vw; max-height: 92vh;
+      display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);
+    }
+    .lightbox-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 10px 16px; background: #0b1120; color: #e2e8f0; font-size: 13px; border-bottom: 1px solid #1e293b;
+    }
+    .lightbox-img-wrap { padding: 14px; overflow: auto; display: flex; align-items: center; justify-content: center; }
+    .lightbox-img-wrap img { max-width: 86vw; max-height: 78vh; border-radius: 6px; object-fit: contain; }
+
     @media (max-width: 850px) {
       .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .filter-grid { grid-template-columns: 1fr 1fr; }
@@ -473,6 +510,15 @@
               <textarea id="inpBugActual" maxlength="2000" style="min-height: 64px;" placeholder="What actually happened / error message?"></textarea>
             </div>
           </div>
+          <div class="field">
+            <label>Screenshots / Images (Optional · max 2 images)</label>
+            <div id="uploadDropzone" class="upload-dropzone" onclick="document.getElementById('inpBugImages').click()">
+              <div>📎 <strong>Click to upload</strong>, drag &amp; drop, or <strong>paste screenshot (Cmd+V / Ctrl+V)</strong></div>
+              <div style="font-size:11px; color:#64748b; margin-top:3px;">Max 2 images · PNG, JPG, WEBP, GIF · Stored in MongoDB</div>
+            </div>
+            <input id="inpBugImages" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple style="display:none;" onchange="handleImageFiles(this.files)">
+            <div id="uploadThumbGrid" class="thumb-grid"></div>
+          </div>
         </div>
         <div class="modal-footer">
           <button type="button" class="outline" onclick="closeReportModal()">Cancel</button>
@@ -544,6 +590,23 @@
     </div>
   </div>
 
+  <!-- Modal 4: Full-Size Screenshot Lightbox -->
+  <div class="modal-overlay" id="imageLightbox" onclick="if(event.target===this) closeImageLightbox()">
+    <div class="lightbox-card">
+      <div class="lightbox-bar">
+        <span id="lightboxTitle">Screenshot</span>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <a id="lightboxDownload" href="#" download="screenshot.png" class="btn btn-sm outline" style="display:none;">⬇ Download</a>
+          <button type="button" class="outline btn-sm" onclick="closeImageLightbox()">✕ Close</button>
+        </div>
+      </div>
+      <div class="lightbox-img-wrap">
+        <div id="lightboxLoading" style="color:#94a3b8; font-size:13px; padding:30px;">Loading image from MongoDB…</div>
+        <img id="lightboxImg" src="" alt="Bug attachment" style="display:none;">
+      </div>
+    </div>
+  </div>
+
   <script>
     (function() {
       const origFetch = window.fetch;
@@ -577,6 +640,7 @@
     const pageSize = 20;
     let isSuperAdmin = false;
     let cachedBugs = [];
+    let pendingAttachments = [];
 
     const CATEGORY_LABELS = {
       HANDSHAKE: "Handshake",
@@ -685,6 +749,20 @@
           </div>
         ` : "";
 
+        const formatKb = (bytes) => bytes ? `${Math.max(1, Math.round(bytes / 1024))} KB` : "";
+        const attachmentsHtml = (Array.isArray(b.attachments) && b.attachments.length) ? `
+          <div class="bug-attachments">
+            ${b.attachments.map((att, idx) => `
+              <div class="bug-attach-pill">
+                <span>🖼️</span>
+                <span class="att-name" title="${esc(att.name)}">${esc(att.name)}</span>
+                ${att.sizeBytes ? `<span class="att-size">(${formatKb(att.sizeBytes)})</span>` : ""}
+                <button type="button" class="btn-sm outline" onclick="openImageLightbox('${esc(b.id)}', ${att.index ?? idx}, '${esc(att.name)}')">👁 View</button>
+              </div>
+            `).join("")}
+          </div>
+        ` : "";
+
         return `
           <article class="bug-card is-${statusClass}">
             <div class="bug-card-top">
@@ -707,6 +785,7 @@
             </div>
             <div class="bug-desc">${esc(b.description)}</div>
             ${compareHtml}
+            ${attachmentsHtml}
             ${resolutionHtml}
           </article>
         `;
@@ -756,10 +835,149 @@
       loadBugs();
     }
 
+    // Image Upload & Lightbox Helpers (retrieves image on demand from MongoDB)
+    async function openImageLightbox(bugId, idx, fallbackName = "screenshot.png") {
+      const bug = cachedBugs.find((b) => b.id === bugId);
+      const titleEl = document.getElementById("lightboxTitle");
+      const imgEl = document.getElementById("lightboxImg");
+      const loadingEl = document.getElementById("lightboxLoading");
+      const dlEl = document.getElementById("lightboxDownload");
+
+      titleEl.textContent = `${bug?.bugKey || "Bug"} · ${fallbackName}`;
+      imgEl.style.display = "none";
+      imgEl.src = "";
+      dlEl.style.display = "none";
+      loadingEl.style.display = "block";
+      loadingEl.style.color = "#94a3b8";
+      loadingEl.textContent = "Retrieving image from MongoDB…";
+      document.getElementById("imageLightbox").classList.add("open");
+
+      try {
+        const res = await fetch(`/api/bugs/${encodeURIComponent(bugId)}/attachments/${encodeURIComponent(idx)}`, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Could not load image");
+        titleEl.textContent = `${data.bugKey || bug?.bugKey || "Bug"} · ${data.name}`;
+        imgEl.src = data.dataUrl;
+        imgEl.style.display = "block";
+        loadingEl.style.display = "none";
+        dlEl.href = data.dataUrl;
+        dlEl.download = data.name || fallbackName;
+        dlEl.style.display = "inline-flex";
+      } catch (err) {
+        loadingEl.style.color = "#f87171";
+        loadingEl.textContent = "Failed to load image: " + err.message;
+      }
+    }
+    function closeImageLightbox() {
+      document.getElementById("imageLightbox").classList.remove("open");
+      document.getElementById("lightboxImg").src = "";
+    }
+
+    function renderPendingThumbs() {
+      const grid = document.getElementById("uploadThumbGrid");
+      if (!grid) return;
+      grid.innerHTML = pendingAttachments.map((att, idx) => `
+        <div class="thumb-item" title="${esc(att.name)}">
+          <img src="${att.dataUrl}" alt="${esc(att.name)}">
+          <button type="button" class="thumb-remove" onclick="removePendingAttachment(${idx})" title="Remove image">✕</button>
+        </div>
+      `).join("");
+    }
+
+    function removePendingAttachment(idx) {
+      pendingAttachments.splice(idx, 1);
+      renderPendingThumbs();
+    }
+
+    function readAndCompressImage(file) {
+      return new Promise((resolve, reject) => {
+        if (!file.type || !/^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.type)) {
+          return reject(new Error("Only PNG, JPG, WEBP, or GIF images are supported."));
+        }
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Could not read image file."));
+        reader.onload = () => {
+          const rawUrl = reader.result;
+          // Keep small images or GIFs as-is
+          if (file.type === "image/gif" || rawUrl.length < 700 * 1024) {
+            return resolve({ name: file.name || "screenshot.png", mimeType: file.type, dataUrl: rawUrl });
+          }
+          const img = new Image();
+          img.onerror = () => resolve({ name: file.name || "screenshot.png", mimeType: file.type, dataUrl: rawUrl });
+          img.onload = () => {
+            const maxW = 1400;
+            const scale = img.width > maxW ? maxW / img.width : 1;
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const compressed = canvas.toDataURL("image/jpeg", 0.82);
+            resolve({
+              name: file.name || "screenshot.jpg",
+              mimeType: "image/jpeg",
+              dataUrl: compressed.length < rawUrl.length ? compressed : rawUrl,
+            });
+          };
+          img.src = rawUrl;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleImageFiles(fileList) {
+      const errEl = document.getElementById("reportFormErr");
+      errEl.style.display = "none";
+      const files = Array.from(fileList || []);
+      for (const f of files) {
+        if (pendingAttachments.length >= 2) {
+          errEl.textContent = "Maximum 2 images allowed per bug report.";
+          errEl.style.display = "block";
+          break;
+        }
+        try {
+          const processed = await readAndCompressImage(f);
+          pendingAttachments.push(processed);
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.style.display = "block";
+        }
+      }
+      const inp = document.getElementById("inpBugImages");
+      if (inp) inp.value = "";
+      renderPendingThumbs();
+    }
+
+    // Drag & Drop + Clipboard Paste inside Report Modal
+    const dropzone = document.getElementById("uploadDropzone");
+    if (dropzone) {
+      dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+      dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+      dropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+        if (e.dataTransfer?.files?.length) handleImageFiles(e.dataTransfer.files);
+      });
+    }
+    document.addEventListener("paste", (e) => {
+      if (!document.getElementById("reportModal").classList.contains("open")) return;
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgFiles = items
+        .filter((it) => it.type && it.type.startsWith("image/"))
+        .map((it) => it.getAsFile())
+        .filter(Boolean);
+      if (imgFiles.length) {
+        e.preventDefault();
+        handleImageFiles(imgFiles);
+      }
+    });
+
     // Report Modal
     function openReportModal() {
       document.getElementById("reportFormErr").style.display = "none";
       document.getElementById("reportBugForm").reset();
+      pendingAttachments = [];
+      renderPendingThumbs();
       document.getElementById("reportModal").classList.add("open");
     }
     function closeReportModal() {
@@ -785,6 +1003,7 @@
             description: document.getElementById("inpBugDescription").value.trim(),
             expectedBehavior: document.getElementById("inpBugExpected").value.trim(),
             actualBehavior: document.getElementById("inpBugActual").value.trim(),
+            attachments: pendingAttachments,
           }),
         });
         const data = await res.json();

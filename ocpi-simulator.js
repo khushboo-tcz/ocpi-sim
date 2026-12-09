@@ -35,8 +35,8 @@ const { authMiddleware, isAuthenticated } = require("./src/services/authService"
 
 const app = express();
 
-app.use(express.json({ limit: "1mb" }));
-app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+app.use(express.json({ limit: "8mb" }));
+app.use(express.urlencoded({ extended: true, limit: "8mb" }));
 
 // Public Auth APIs & Login Screen (accessible without pre-existing session)
 app.use("/api/auth", authRoutes);
