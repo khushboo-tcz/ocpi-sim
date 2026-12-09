@@ -141,10 +141,10 @@
 
     .nav-item.active {
       color: #ffffff;
-      background: #7c3aed;
-      border-color: #8b5cf6;
+      background: #2563eb;
+      border-color: #3b82f6;
       font-weight: 600;
-      box-shadow: 0 2px 8px rgba(124, 58, 237, 0.35);
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
     }
 
     .nav-item.active svg {
@@ -279,9 +279,9 @@
     }
 
     main {
-      max-width: 1300px;
+      max-width: 1340px;
       width: 100%;
-      margin: 24px auto 48px;
+      margin: 20px auto 48px;
       padding: 0 24px;
     }
 
@@ -317,6 +317,36 @@
       }
     }
 
+    /* Profile Bar (matching eMSP dashboard) */
+    .profile-bar {
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 18px;
+      margin-bottom: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+    }
+
+    .profile-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .profile-select-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
     /* Stats Grid */
     .stats-grid {
       display: grid;
@@ -329,12 +359,12 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 18px 20px;
+      padding: 16px 18px;
       box-shadow: 0 2px 6px rgba(15, 23, 42, .03);
     }
 
     .stat-label {
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 650;
       color: var(--muted);
       text-transform: uppercase;
@@ -342,10 +372,10 @@
     }
 
     .stat-value {
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 750;
       color: var(--text);
-      margin-top: 6px;
+      margin-top: 5px;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -356,7 +386,7 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 22px;
+      padding: 20px;
       margin-bottom: 22px;
       box-shadow: 0 2px 8px rgba(15, 23, 42, .04);
     }
@@ -393,7 +423,7 @@
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
       white-space: nowrap;
       transition: all 0.15s ease;
       border-radius: 6px 6px 0 0;
@@ -433,7 +463,7 @@
     }
 
     .panel-title {
-      font-size: 18px;
+      font-size: 17px;
       font-weight: 750;
       margin: 0;
       display: flex;
@@ -442,9 +472,9 @@
     }
 
     .panel-subtitle {
-      font-size: 13px;
+      font-size: 12.5px;
       color: var(--muted);
-      margin: 4px 0 0;
+      margin: 3px 0 0;
     }
 
     /* Badges */
@@ -452,9 +482,9 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 4px 10px;
+      padding: 4px 9px;
       border-radius: 999px;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
     }
 
@@ -503,7 +533,7 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 9px 15px;
+      padding: 8px 14px;
       border: 0;
       border-radius: 8px;
       background: var(--primary);
@@ -536,15 +566,18 @@
       background: #dbe3ef;
     }
 
-    button.outline {
-      background: transparent;
+    button.outline,
+    .btn.outline {
+      background: white;
       border: 1px solid var(--border);
       color: #334155;
     }
 
-    button.outline:hover {
+    button.outline:hover,
+    .btn.outline:hover {
       background: #f8fafc;
       border-color: #cbd5e1;
+      color: #0f172a;
     }
 
     .btn-sm {
@@ -557,14 +590,14 @@
     .kv-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 16px;
+      gap: 14px;
     }
 
     .kv-box {
       background: #f8fafc;
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 12px 14px;
+      padding: 11px 13px;
     }
 
     .kv-label {
@@ -572,11 +605,11 @@
       font-weight: 700;
       color: var(--muted);
       text-transform: uppercase;
-      margin-bottom: 4px;
+      margin-bottom: 3px;
     }
 
     .kv-value {
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       color: #0f172a;
       word-break: break-all;
@@ -584,7 +617,7 @@
 
     .code-font {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
+      font-size: 11.5px;
     }
 
     /* Table */
@@ -598,13 +631,13 @@
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 13px;
+      font-size: 12.5px;
       text-align: left;
     }
 
     th,
     td {
-      padding: 11px 14px;
+      padding: 10px 12px;
       border-bottom: 1px solid var(--border);
     }
 
@@ -627,7 +660,7 @@
 
     .toolbar {
       display: flex;
-      gap: 12px;
+      gap: 10px;
       align-items: center;
       flex-wrap: wrap;
       margin-bottom: 14px;
@@ -636,12 +669,12 @@
     .search-input {
       flex: 1;
       min-width: 200px;
-      padding: 9px 12px;
+      padding: 8px 12px;
       border: 1px solid #cbd5e1;
       border-radius: 8px;
       background: white;
       font: inherit;
-      font-size: 13px;
+      font-size: 12.5px;
     }
 
     .empty-state {
@@ -932,17 +965,17 @@
 
       <main>
         <!-- Active CPO Connection Profile Switcher Bar (matching eMSP Dashboard) -->
-        <section class="panel" style="padding: 14px 18px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <span style="font-size: 13px; font-weight: 700; color: #334155;">Active CPO Connection:</span>
-            <select id="cpoProfileSwitcher" class="search-input" style="min-width: 280px; font-weight: 650; padding: 7px 12px;">
+        <section class="profile-bar">
+          <div class="profile-bar-left">
+            <span class="profile-select-label">Active CPO Connection:</span>
+            <select id="cpoProfileSwitcher" class="search-input" style="min-width: 280px; font-weight: 650;">
               <option value="">Loading CPO connections…</option>
             </select>
-            <span id="cpoSimPartyBadge" class="badge info" style="font-size: 11.5px;">Sim: —</span>
+            <span id="cpoSimPartyBadge" class="badge neutral">Sim: —</span>
           </div>
           <div style="display: flex; gap: 8px; align-items: center;">
-            <button type="button" class="outline btn-sm" id="btnRefreshCpoProfile" onclick="refreshCpoDashboardAll()">🔄 Refresh</button>
-            <a href="/" class="outline btn-sm" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">🔗 Manage Handshakes</a>
+            <button type="button" class="outline btn-sm" id="btnRefreshCpoProfile" onclick="refreshCpoDashboardAll()" title="Refresh state for selected profile">🔄 Refresh</button>
+            <a href="/" class="btn btn-sm outline" title="Manage handshakes on the Handshake Connections page">🔗 Manage Handshakes</a>
           </div>
         </section>
 

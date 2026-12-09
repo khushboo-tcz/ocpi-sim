@@ -465,12 +465,12 @@
   button:disabled { opacity: 0.6; cursor: wait; }
   button.secondary, .btn.secondary { background: #e8edf6; color: #172033; }
   button.secondary:hover, .btn.secondary:hover { background: #dbe3ef; }
-  button.outline { background: transparent; border: 1px solid var(--border); color: #334155; }
-  button.outline:hover { background: #f8fafc; border-color: #cbd5e1; }
-  button.danger { background: #dc2626; color: white; }
-  button.danger:hover { background: #b91c1c; }
-  button.success { background: #16a34a; color: white; }
-  button.success:hover { background: #15803d; }
+  button.outline, .btn.outline { background: white; border: 1px solid var(--border); color: #334155; }
+  button.outline:hover, .btn.outline:hover { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
+  button.danger, .btn.danger { background: #dc2626; color: white; }
+  button.danger:hover, .btn.danger:hover { background: #b91c1c; }
+  button.success, .btn.success { background: #16a34a; color: white; }
+  button.success:hover, .btn.success:hover { background: #15803d; }
   .btn-sm { padding: 5px 9px; font-size: 11.5px; border-radius: 6px; }
 
   /* Key-Value Grid */
@@ -881,7 +881,7 @@
     </div>
     <div style="display: flex; gap: 8px; align-items: center;">
       <button class="outline btn-sm" id="btnRefreshActiveProfile" title="Refresh state for selected profile">🔄 Refresh</button>
-      <a href="/" class="btn btn-sm outline" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px;" title="Manage handshakes on the Handshake Connections page">🔗 Manage Handshakes</a>
+      <a href="/" class="btn btn-sm outline" title="Manage handshakes on the Handshake Connections page">🔗 Manage Handshakes</a>
     </div>
   </section>
 
