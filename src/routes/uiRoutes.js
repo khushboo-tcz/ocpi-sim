@@ -2037,24 +2037,34 @@ router.post("/cpo/tokens", async (req, res) => {
 router.get("/logs", async (req, res) => {
   const filter = String(req.query.filter || req.query.type || "ALL").toUpperCase();
   const moduleFilter = req.query.module ? String(req.query.module).toLowerCase() : null;
-  const roleFilter = req.query.role ? String(req.query.role).toUpperCase() : null;
-  const directionFilter = req.query.direction ? String(req.query.direction).toUpperCase() : null;
-  const statusFilter = req.query.status !== undefined ? Number(req.query.status) : null;
+  const roleFilter = req.query.role && String(req.query.role).toUpperCase() !== "ALL"
+    ? String(req.query.role).toUpperCase()
+    : null;
+  const directionFilter = req.query.direction && String(req.query.direction).toUpperCase() !== "ALL"
+    ? String(req.query.direction).toUpperCase()
+    : null;
+  const methodFilter = req.query.method && String(req.query.method).toUpperCase() !== "ALL"
+    ? String(req.query.method).toUpperCase()
+    : null;
+  const statusFilter = req.query.status !== undefined && req.query.status !== ""
+    ? Number(req.query.status)
+    : null;
   const searchQuery = req.query.search ? String(req.query.search).trim() : null;
   const startDate = req.query.startDate || req.query.date_from ? new Date(req.query.startDate || req.query.date_from) : null;
   const endDate = req.query.endDate || req.query.date_to ? new Date(req.query.endDate || req.query.date_to) : null;
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-  const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 100));
+  const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
+
+  const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   try {
     if (getConnectionStatus() === "CONNECTED") {
-      const query = {};
+      const tenantConditions = [];
       if (!req.user?.isSuperAdmin) {
         const ownerId = getReqUserId(req);
         const ownedProfiles = await OcpiConnectionProfile.find({ userId: ownerId }).select("_id").lean();
         const ownedProfileIds = ownedProfiles.map((p) => p._id);
-        query.$and = query.$and || [];
-        query.$and.push({
+        tenantConditions.push({
           $or: [
             { userId: ownerId },
             ...(ownedProfileIds.length ? [{ profileId: { $in: ownedProfileIds } }] : []),
@@ -2064,8 +2074,7 @@ router.get("/logs", async (req, res) => {
         const filterUid = String(req.query.userId).trim();
         const userProfiles = await OcpiConnectionProfile.find({ userId: filterUid }).select("_id").lean();
         const userProfileIds = userProfiles.map((p) => p._id);
-        query.$and = query.$and || [];
-        query.$and.push({
+        tenantConditions.push({
           $or: [
             { userId: filterUid },
             ...(userProfileIds.length ? [{ profileId: { $in: userProfileIds } }] : []),
@@ -2073,93 +2082,156 @@ router.get("/logs", async (req, res) => {
         });
       }
 
+      const andConditions = [...tenantConditions];
+
       if (filter === "REQUEST") {
-        query.$or = [{ type: "REQUEST" }, { type: "TRANSACTION" }];
+        andConditions.push({ $or: [{ type: "REQUEST" }, { type: "TRANSACTION" }] });
       } else if (filter === "RESPONSE") {
-        query.$or = [{ type: "RESPONSE" }, { type: "TRANSACTION", response: { $ne: null } }];
+        andConditions.push({ $or: [{ type: "RESPONSE" }, { type: "TRANSACTION", response: { $ne: null } }] });
       } else if (filter === "ERROR") {
-        query.$or = [
-          { type: "ERROR" },
-          { "error.message": { $ne: null } },
-          { transportErrorMessage: { $ne: null } },
-          { transportErrorCode: { $ne: null } },
-        ];
-      } else if (filter === "SUCCESS") {
-        query.$or = [
-          { httpStatus: { $gte: 200, $lt: 300 } },
-          { "response.httpStatus": { $gte: 200, $lt: 300 } },
-        ];
-      } else if (filter === "HTTP_ERROR") {
-        query.$or = [
-          { httpStatus: { $gte: 400 } },
-          { ocpiStatusCode: { $gt: 1000 } },
-          { "response.httpStatus": { $gte: 400 } },
-          { "response.ocpiStatusCode": { $gt: 1000 } },
-        ];
-      } else if (filter === "TRANSPORT_ERROR") {
-        query.$or = [
-          { type: "ERROR" },
-          { transportErrorCode: { $ne: null } },
-          { "error.code": { $ne: null } },
-          { response: null, type: "TRANSACTION" },
-        ];
-      } else if (filter === "INBOUND") {
-        query.direction = "INBOUND";
-      } else if (filter === "OUTBOUND") {
-        query.direction = "OUTBOUND";
-      }
-
-      if (moduleFilter) query.module = moduleFilter;
-      if (roleFilter) query.simulatorRole = roleFilter;
-      if (directionFilter && !["INBOUND", "OUTBOUND"].includes(filter)) query.direction = directionFilter;
-      if (statusFilter !== null && !isNaN(statusFilter)) {
-        query.$or = [{ httpStatus: statusFilter }, { "response.httpStatus": statusFilter }];
-      }
-
-      if (startDate || endDate) {
-        query.timestamp = {};
-        if (startDate && !isNaN(startDate.getTime())) query.timestamp.$gte = startDate;
-        if (endDate && !isNaN(endDate.getTime())) query.timestamp.$lte = endDate;
-      }
-
-      if (searchQuery) {
-        query.$and = query.$and || [];
-        query.$and.push({
+        andConditions.push({
           $or: [
-            { url: { $regex: searchQuery, $options: "i" } },
-            { "request.url": { $regex: searchQuery, $options: "i" } },
-            { requestId: { $regex: searchQuery, $options: "i" } },
-            { correlationId: { $regex: searchQuery, $options: "i" } },
-            { transportErrorMessage: { $regex: searchQuery, $options: "i" } },
-            { "error.message": { $regex: searchQuery, $options: "i" } },
-            { ocpiStatusMessage: { $regex: searchQuery, $options: "i" } },
-            { "response.ocpiStatusMessage": { $regex: searchQuery, $options: "i" } },
+            { type: "ERROR" },
+            { "error.message": { $ne: null } },
+            { transportErrorMessage: { $ne: null } },
+            { transportErrorCode: { $ne: null } },
+          ],
+        });
+      } else if (filter === "SUCCESS") {
+        andConditions.push({
+          $or: [
+            { httpStatus: { $gte: 200, $lt: 300 } },
+            { "response.httpStatus": { $gte: 200, $lt: 300 } },
+          ],
+        });
+        andConditions.push({
+          $and: [
+            { $or: [{ ocpiStatusCode: null }, { ocpiStatusCode: 1000 }] },
+            { $or: [{ "response.ocpiStatusCode": null }, { "response.ocpiStatusCode": 1000 }] },
+            { "error.message": null },
+            { transportErrorMessage: null },
+            { transportErrorCode: null },
+          ],
+        });
+      } else if (filter === "HTTP_ERROR") {
+        andConditions.push({
+          $or: [
+            { httpStatus: { $gte: 400 } },
+            { ocpiStatusCode: { $exists: true, $nin: [null, 1000] } },
+            { "response.httpStatus": { $gte: 400 } },
+            { "response.ocpiStatusCode": { $exists: true, $nin: [null, 1000] } },
+          ],
+        });
+      } else if (filter === "TRANSPORT_ERROR") {
+        andConditions.push({
+          $or: [
+            { type: "ERROR" },
+            { transportErrorCode: { $ne: null } },
+            { transportErrorMessage: { $ne: null } },
+            { "error.code": { $ne: null } },
+            { "error.message": { $ne: null }, response: null },
+            { response: null, type: "TRANSACTION" },
+          ],
+        });
+      } else if (filter === "INBOUND") {
+        andConditions.push({ direction: "INBOUND" });
+      } else if (filter === "OUTBOUND") {
+        andConditions.push({ direction: "OUTBOUND" });
+      }
+
+      if (moduleFilter) andConditions.push({ module: moduleFilter });
+      if (roleFilter) andConditions.push({ simulatorRole: roleFilter });
+      if (directionFilter && !["INBOUND", "OUTBOUND"].includes(filter)) {
+        andConditions.push({ direction: directionFilter });
+      }
+      if (methodFilter) {
+        andConditions.push({
+          $or: [
+            { method: methodFilter },
+            { "request.method": methodFilter },
           ],
         });
       }
+      if (statusFilter !== null && !isNaN(statusFilter)) {
+        andConditions.push({
+          $or: [{ httpStatus: statusFilter }, { "response.httpStatus": statusFilter }],
+        });
+      }
 
-      const totalDocuments = await OcpiApiLog.countDocuments(query);
-      const totalTransactions = await OcpiApiLog.countDocuments({ type: "TRANSACTION" });
-      const legacyRequests = await OcpiApiLog.countDocuments({ type: "REQUEST" });
-      const legacyResponses = await OcpiApiLog.countDocuments({ type: "RESPONSE" });
+      if (startDate || endDate) {
+        const tsCond = {};
+        if (startDate && !isNaN(startDate.getTime())) tsCond.$gte = startDate;
+        if (endDate && !isNaN(endDate.getTime())) tsCond.$lte = endDate;
+        if (Object.keys(tsCond).length) andConditions.push({ timestamp: tsCond });
+      }
+
+      if (searchQuery) {
+        const safeRegex = escapeRegex(searchQuery);
+        const searchOr = [
+          { url: { $regex: safeRegex, $options: "i" } },
+          { "request.url": { $regex: safeRegex, $options: "i" } },
+          { method: { $regex: safeRegex, $options: "i" } },
+          { "request.method": { $regex: safeRegex, $options: "i" } },
+          { module: { $regex: safeRegex, $options: "i" } },
+          { requestId: { $regex: safeRegex, $options: "i" } },
+          { correlationId: { $regex: safeRegex, $options: "i" } },
+          { transportErrorMessage: { $regex: safeRegex, $options: "i" } },
+          { transportErrorCode: { $regex: safeRegex, $options: "i" } },
+          { "error.message": { $regex: safeRegex, $options: "i" } },
+          { "error.code": { $regex: safeRegex, $options: "i" } },
+          { ocpiStatusMessage: { $regex: safeRegex, $options: "i" } },
+          { "response.ocpiStatusMessage": { $regex: safeRegex, $options: "i" } },
+        ];
+        if (/^\d+$/.test(searchQuery)) {
+          const numVal = Number(searchQuery);
+          searchOr.push(
+            { httpStatus: numVal },
+            { "response.httpStatus": numVal },
+            { ocpiStatusCode: numVal },
+            { "response.ocpiStatusCode": numVal }
+          );
+        }
+        andConditions.push({ $or: searchOr });
+      }
+
+      const query = andConditions.length ? { $and: andConditions } : {};
+      const tenantBase = tenantConditions.length ? { $and: tenantConditions } : {};
+      const withTenant = (cond) => (tenantConditions.length ? { $and: [...tenantConditions, cond] } : cond);
+
+      const [
+        totalDocuments,
+        totalTransactions,
+        legacyRequests,
+        legacyResponses,
+        totalErrors,
+        docs,
+      ] = await Promise.all([
+        OcpiApiLog.countDocuments(query),
+        OcpiApiLog.countDocuments(withTenant({ type: "TRANSACTION" })),
+        OcpiApiLog.countDocuments(withTenant({ type: "REQUEST" })),
+        OcpiApiLog.countDocuments(withTenant({ type: "RESPONSE" })),
+        OcpiApiLog.countDocuments(
+          withTenant({
+            $or: [
+              { type: "ERROR" },
+              { "error.message": { $ne: null } },
+              { transportErrorMessage: { $ne: null } },
+              { transportErrorCode: { $ne: null } },
+              { httpStatus: { $gte: 400 } },
+              { "response.httpStatus": { $gte: 400 } },
+              { "response.ocpiStatusCode": { $exists: true, $nin: [null, 1000] } },
+            ],
+          })
+        ),
+        OcpiApiLog.find(query)
+          .sort({ timestamp: -1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean(),
+      ]);
+
       const totalRequests = totalTransactions + legacyRequests;
       const totalResponses = totalTransactions + legacyResponses;
-      const totalErrors = await OcpiApiLog.countDocuments({
-        $or: [
-          { type: "ERROR" },
-          { "error.message": { $ne: null } },
-          { transportErrorMessage: { $ne: null } },
-          { transportErrorCode: { $ne: null } },
-          { httpStatus: { $gte: 400 } },
-          { "response.httpStatus": { $gte: 400 } },
-        ],
-      });
-
-      const docs = await OcpiApiLog.find(query)
-        .sort({ timestamp: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean();
 
       function formatLogDoc(doc) {
         const reqObj = doc.request || {
@@ -2242,9 +2314,10 @@ router.get("/logs", async (req, res) => {
         totalResponses,
         totalErrors,
         retainedEvents: totalDocuments,
+        filteredTotal: totalDocuments,
         page,
         limit,
-        totalPages: Math.ceil(totalDocuments / limit) || 1,
+        totalPages: Math.max(1, Math.ceil(totalDocuments / limit)),
         source: "MONGODB",
         logs,
       });
@@ -2255,19 +2328,30 @@ router.get("/logs", async (req, res) => {
     const filtered = memoryLogs.filter((entry) => {
       const isTx = entry.type === "TRANSACTION" || Boolean(entry.request);
       const http = entry.response ? entry.response.httpStatus : entry.httpStatus;
-      const ocpi = entry.response ? entry.response.ocpiStatusCode : entry.ocpiStatus;
+      const ocpi = entry.response ? (entry.response.ocpiStatusCode ?? entry.response.ocpiStatus) : (entry.ocpiStatusCode ?? entry.ocpiStatus);
       const err = entry.error || entry.transportErrorMessage || entry.transportErrorCode;
+      const entryMethod = String(entry.request?.method || entry.method || "").toUpperCase();
+      const entryTime = entry.time ? new Date(entry.time) : null;
 
       if (filter === "REQUEST" && !isTx && entry.type !== "REQUEST") return false;
       if (filter === "RESPONSE" && !isTx && entry.type !== "RESPONSE") return false;
       if (filter === "ERROR" && !err && entry.type !== "ERROR") return false;
       if (filter === "INBOUND" && entry.direction !== "INBOUND") return false;
       if (filter === "OUTBOUND" && entry.direction !== "OUTBOUND") return false;
-      if (filter === "SUCCESS" && (http == null || http < 200 || http >= 300)) return false;
+      if (filter === "SUCCESS") {
+        if (http == null || http < 200 || http >= 300) return false;
+        if (ocpi != null && ocpi !== 1000) return false;
+        if (err) return false;
+      }
       if (filter === "HTTP_ERROR" && !((http != null && http >= 400) || (ocpi != null && ocpi !== 1000))) return false;
       if (filter === "TRANSPORT_ERROR" && !(entry.type === "ERROR" || Boolean(err) || (isTx && entry.response === null))) return false;
+      if (directionFilter && entry.direction !== directionFilter) return false;
+      if (methodFilter && entryMethod !== methodFilter) return false;
       if (moduleFilter && entry.module !== moduleFilter) return false;
       if (roleFilter && entry.simulatorRole !== roleFilter) return false;
+      if (statusFilter !== null && !isNaN(statusFilter) && http !== statusFilter) return false;
+      if (startDate && !isNaN(startDate.getTime()) && entryTime && entryTime < startDate) return false;
+      if (endDate && !isNaN(endDate.getTime()) && entryTime && entryTime > endDate) return false;
       if (searchQuery) {
         const str = JSON.stringify(entry).toLowerCase();
         if (!str.includes(searchQuery.toLowerCase())) return false;
@@ -2285,10 +2369,11 @@ router.get("/logs", async (req, res) => {
           (e.response && e.response.httpStatus >= 400) ||
           e.httpStatus >= 400
       ).length,
-      retainedEvents: memoryLogs.length,
+      retainedEvents: filtered.length,
+      filteredTotal: filtered.length,
       page,
       limit,
-      totalPages: Math.ceil(filtered.length / limit) || 1,
+      totalPages: Math.max(1, Math.ceil(filtered.length / limit)),
       source: "MEMORY",
       logs: filtered.slice().reverse().slice((page - 1) * limit, page * limit),
     });

@@ -333,43 +333,182 @@
 
     .toolbar {
       display: grid;
-      grid-template-columns: minmax(180px, 1.4fr) minmax(130px, .8fr) minmax(120px, .7fr) auto auto;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 10px;
-      align-items: end
+      align-items: end;
+    }
+
+    .toolbar .field-search {
+      grid-column: span 2;
+    }
+
+    .toolbar-row-2 {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: flex-end;
+      justify-content: space-between;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #f1f5f9;
+    }
+
+    .toolbar-row-2-left {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: flex-end;
+    }
+
+    .toolbar-row-2-right {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
     }
 
     .field label {
       display: block;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       color: #475569;
-      margin-bottom: 5px
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
     }
 
     .field input,
     .field select {
       width: 100%;
-      padding: 10px 11px;
+      padding: 8px 10px;
       border: 1px solid #cbd5e1;
       border-radius: 7px;
       background: white;
-      font: inherit
+      font: inherit;
+      font-size: 12.5px;
+    }
+
+    .auto-refresh-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      padding: 7px 10px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .auto-refresh-pill input {
+      margin: 0;
+      cursor: pointer;
     }
 
     button {
-      padding: 10px 13px;
+      padding: 8px 13px;
       border: 0;
       border-radius: 7px;
       background: #2458d3;
       color: white;
       font: inherit;
+      font-size: 12.5px;
       font-weight: 650;
-      cursor: pointer
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
     }
 
     button.secondary {
       background: #e8edf6;
-      color: #172033
+      color: #172033;
+    }
+
+    button.secondary:hover:not(:disabled) {
+      background: #dbe3ef;
+    }
+
+    button.outline {
+      background: white;
+      border: 1px solid #cbd5e1;
+      color: #334155;
+    }
+
+    button.outline:hover:not(:disabled) {
+      background: #f8fafc;
+      border-color: #94a3b8;
+    }
+
+    /* Pagination Bar */
+    .pagination-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 14px;
+      padding: 12px 16px;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 11px;
+    }
+
+    .pagination-info {
+      font-size: 12.5px;
+      color: #475569;
+      font-weight: 550;
+    }
+
+    .pagination-controls {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .page-btn {
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 650;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+      cursor: pointer;
+      min-width: 34px;
+      text-align: center;
+    }
+
+    .page-btn:hover:not(:disabled) {
+      background: #f1f5f9;
+      border-color: #94a3b8;
+    }
+
+    .page-btn.active {
+      background: #2458d3;
+      border-color: #2458d3;
+      color: #fff;
+    }
+
+    .page-btn.active:hover {
+      background: #1d4ed8;
+    }
+
+    .page-ellipsis {
+      padding: 0 4px;
+      color: #64748b;
+      font-size: 12px;
+      user-select: none;
     }
 
     .hint {
@@ -682,7 +821,11 @@
       }
 
       .toolbar {
-        grid-template-columns: 1fr 1fr
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .toolbar .field-search {
+        grid-column: span 2;
       }
 
       .details-grid {
@@ -937,15 +1080,26 @@
     </section>
     <section class="panel">
       <div class="toolbar">
-        <div class="field"><label for="search">Search endpoint, error, status, or ID</label><input id="search"
-            type="search" placeholder="e.g. locations, EPROTO, 401"></div>
-        <div class="field"><label for="filter">Show</label><select id="filter">
-            <option value="ALL">All transactions</option>
-            <option value="SUCCESS">Successful</option>
+        <div class="field field-search"><label for="search">Search endpoint, error, status, or ID</label><input id="search"
+            type="search" placeholder="e.g. locations, EPROTO, 401, 2002, request ID"></div>
+        <div class="field"><label for="filter">Result</label><select id="filter">
+            <option value="ALL">All results</option>
+            <option value="SUCCESS">Successful (HTTP 2xx + OCPI 1000)</option>
             <option value="HTTP_ERROR">HTTP / OCPI errors</option>
             <option value="TRANSPORT_ERROR">Connection / transport errors</option>
-            <option value="INBOUND">Inbound traffic</option>
-            <option value="OUTBOUND">Outbound traffic</option>
+          </select></div>
+        <div class="field"><label for="directionFilter">Direction</label><select id="directionFilter">
+            <option value="ALL">All directions</option>
+            <option value="INBOUND">Inbound</option>
+            <option value="OUTBOUND">Outbound</option>
+          </select></div>
+        <div class="field"><label for="methodFilter">Method</label><select id="methodFilter">
+            <option value="ALL">All methods</option>
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+            <option value="DELETE">DELETE</option>
           </select></div>
         <div class="field"><label for="module">Module</label><select id="module">
             <option value="">All modules</option>
@@ -958,12 +1112,39 @@
             <option value="cdrs">CDRs</option>
             <option value="commands">Commands</option>
           </select></div>
-        <div class="field" id="logsUserFilterWrap" style="display: none;"><label for="logsUserFilter">User (QA / Tenant)</label><select id="logsUserFilter">
-            <option value="ALL">👥 All Users</option>
-            <option value="SUPER_ADMIN">Super Admin Only</option>
-          </select></div>
-        <button id="refresh">Refresh now</button><button id="clear" class="secondary">Clear logs</button>
       </div>
+
+      <div class="toolbar-row-2">
+        <div class="toolbar-row-2-left">
+          <div class="field" style="min-width: 115px;"><label for="roleFilter">Sim Role</label><select id="roleFilter">
+              <option value="ALL">All roles</option>
+              <option value="CPO">CPO</option>
+              <option value="EMSP">eMSP</option>
+            </select></div>
+          <div class="field" style="min-width: 175px;"><label for="startDate">From Date / Time</label><input id="startDate" type="datetime-local"></div>
+          <div class="field" style="min-width: 175px;"><label for="endDate">To Date / Time</label><input id="endDate" type="datetime-local"></div>
+          <div class="field" id="logsUserFilterWrap" style="display: none; min-width: 165px;"><label for="logsUserFilter">User (QA / Tenant)</label><select id="logsUserFilter">
+              <option value="ALL">👥 All Users</option>
+              <option value="SUPER_ADMIN">Super Admin Only</option>
+            </select></div>
+          <div class="field" style="min-width: 105px;"><label for="pageSize">Rows / Page</label><select id="pageSize">
+              <option value="25">25 rows</option>
+              <option value="50" selected>50 rows</option>
+              <option value="100">100 rows</option>
+              <option value="200">200 rows</option>
+            </select></div>
+        </div>
+        <div class="toolbar-row-2-right">
+          <label class="auto-refresh-pill" title="Auto-refresh page 1 every 5 seconds when no detail row is open">
+            <input type="checkbox" id="autoRefreshToggle" checked>
+            <span>Auto-refresh</span>
+          </label>
+          <button id="resetFilters" type="button" class="outline">↺ Reset</button>
+          <button id="refresh" type="button">🔄 Refresh</button>
+          <button id="clear" type="button" class="secondary">Clear logs</button>
+        </div>
+      </div>
+
       <div id="updated" class="statusline">Loading logs…</div>
       <p class="hint">Authorization headers, tokens, and credentials are redacted before persistence. The actual HTTP
         request sent and actual response received are logged independently in MongoDB (collection:
@@ -992,6 +1173,10 @@
           </tr>
         </tbody>
       </table>
+    </section>
+    <section class="pagination-bar" id="paginationBar" aria-label="Traffic logs pagination">
+      <div class="pagination-info" id="paginationInfo">Showing 0 of 0 matching transactions</div>
+      <div class="pagination-controls" id="paginationControls"></div>
     </section>
     <p class="footer-note">Tip: For network timeouts or connection failures (e.g. <code>ECONNREFUSED</code>,
       <code>ENOTFOUND</code>), the response is stored as <code>null</code> and the transport error details are displayed
@@ -1061,7 +1246,14 @@
       if (backdrop) backdrop.classList.toggle("open", isOpen);
     }
 
-    const rows = document.getElementById('rows'); let transactions = []; let expandedId = null;
+    const rows = document.getElementById('rows');
+    let transactions = [];
+    let expandedId = null;
+    let currentPage = 1;
+    let totalPages = 1;
+    let totalFiltered = 0;
+    let pageSize = 50;
+    let isLoading = false;
     function node(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n }
     function pretty(value) { if (value === undefined || value === null) return '—'; if (typeof value === 'string') return value; try { return JSON.stringify(value, null, 2) } catch { return String(value) } }
     function badge(text, kind = 'neutral') { return node('span', 'badge ' + kind, text) }
@@ -1388,17 +1580,66 @@
       return tr;
     }
 
+    function renderPagination() {
+      const infoEl = document.getElementById('paginationInfo');
+      const ctrlEl = document.getElementById('paginationControls');
+      if (!infoEl || !ctrlEl) return;
+
+      if (totalFiltered === 0) {
+        infoEl.textContent = 'Showing 0 of 0 matching transactions';
+      } else {
+        const startIdx = (currentPage - 1) * pageSize + 1;
+        const endIdx = Math.min(totalFiltered, (currentPage - 1) * pageSize + transactions.length);
+        infoEl.textContent = `Showing ${startIdx}–${endIdx} of ${totalFiltered} matching transactions (Page ${currentPage} of ${totalPages})`;
+      }
+
+      ctrlEl.replaceChildren();
+      const makeBtn = (label, targetPage, disabled = false, active = false) => {
+        const b = node('button', 'page-btn' + (active ? ' active' : ''), label);
+        b.type = 'button';
+        b.disabled = disabled;
+        if (!disabled && !active) {
+          b.addEventListener('click', () => {
+            currentPage = targetPage;
+            expandedId = null;
+            load();
+          });
+        }
+        return b;
+      };
+
+      ctrlEl.append(makeBtn('« First', 1, currentPage <= 1));
+      ctrlEl.append(makeBtn('‹ Prev', currentPage - 1, currentPage <= 1));
+
+      // Compute compact page range with ellipses
+      const pages = new Set([1, totalPages]);
+      for (let p = Math.max(1, currentPage - 2); p <= Math.min(totalPages, currentPage + 2); p++) {
+        pages.add(p);
+      }
+      const sortedPages = [...pages].sort((a, b) => a - b);
+      let prevP = 0;
+      for (const p of sortedPages) {
+        if (prevP && p - prevP > 1) {
+          ctrlEl.append(node('span', 'page-ellipsis', '…'));
+        }
+        ctrlEl.append(makeBtn(String(p), p, false, p === currentPage));
+        prevP = p;
+      }
+
+      ctrlEl.append(makeBtn('Next ›', currentPage + 1, currentPage >= totalPages));
+      ctrlEl.append(makeBtn('Last »', totalPages, currentPage >= totalPages));
+    }
+
     function render() {
       rows.replaceChildren();
-      const filter = document.getElementById('filter').value;
-      const query = document.getElementById('search').value.trim();
-      const visible = transactions.filter(tx => matches(tx, filter, query));
+      const visible = transactions;
       if (!visible.length) {
         const tr = node('tr');
-        const td = node('td', 'empty', 'No matching transactions. Trigger a request from the simulator, then refresh this page.');
+        const td = node('td', 'empty', 'No matching transactions found for the current filters. Try resetting filters or trigger a request from the simulator.');
         td.colSpan = 10;
         tr.append(td);
         rows.append(tr);
+        renderPagination();
         return;
       }
       for (const tx of visible) {
@@ -1435,6 +1676,7 @@
         rows.append(tr);
         if (expandedId === tx.id) rows.append(renderDetails(tx));
       }
+      renderPagination();
     }
 
     async function updateDbBadge() {
@@ -1453,32 +1695,83 @@
     }
 
     async function load() {
+      if (isLoading) return;
+      isLoading = true;
       updateDbBadge();
       try {
         const filter = document.getElementById('filter').value;
+        const direction = document.getElementById('directionFilter').value;
+        const method = document.getElementById('methodFilter').value;
         const module = document.getElementById('module').value;
+        const role = document.getElementById('roleFilter').value;
         const search = document.getElementById('search').value.trim();
+        const startDateVal = document.getElementById('startDate').value;
+        const endDateVal = document.getElementById('endDate').value;
+        pageSize = parseInt(document.getElementById('pageSize').value, 10) || 50;
         const userFilterEl = document.getElementById('logsUserFilter');
         const userFilter = userFilterEl && document.getElementById('logsUserFilterWrap')?.style.display !== 'none' ? userFilterEl.value : '';
-        let url = `/api/logs?filter=${encodeURIComponent(filter)}`;
-        if (module) url += `&module=${encodeURIComponent(module)}`;
-        if (search) url += `&search=${encodeURIComponent(search)}`;
-        if (userFilter && userFilter !== 'ALL') url += `&userId=${encodeURIComponent(userFilter)}`;
 
-        const response = await fetch(url, { cache: 'no-store' });
+        const params = new URLSearchParams();
+        params.set('filter', filter);
+        params.set('page', String(currentPage));
+        params.set('limit', String(pageSize));
+        if (direction && direction !== 'ALL') params.set('direction', direction);
+        if (method && method !== 'ALL') params.set('method', method);
+        if (module) params.set('module', module);
+        if (role && role !== 'ALL') params.set('role', role);
+        if (search) params.set('search', search);
+        if (startDateVal) params.set('startDate', new Date(startDateVal).toISOString());
+        if (endDateVal) params.set('endDate', new Date(endDateVal).toISOString());
+        if (userFilter && userFilter !== 'ALL') params.set('userId', userFilter);
+
+        const response = await fetch('/api/logs?' + params.toString(), { cache: 'no-store' });
         if (!response.ok) throw new Error('Could not load logs (HTTP ' + response.status + ')');
         const data = await response.json();
         const events = data.logs || [];
         transactions = collectTransactions(events);
+        totalFiltered = data.filteredTotal ?? data.retainedEvents ?? transactions.length;
+        totalPages = Math.max(1, data.totalPages || Math.ceil(totalFiltered / pageSize) || 1);
+        if (currentPage > totalPages) {
+          currentPage = totalPages;
+        }
         document.getElementById('requests').textContent = data.totalRequests ?? events.length;
         document.getElementById('responses').textContent = data.totalResponses ?? events.filter(e => e.response !== null).length;
         document.getElementById('errors').textContent = data.totalErrors ?? 0;
-        document.getElementById('transactions').textContent = transactions.length;
-        document.getElementById('updated').textContent = 'Last refreshed ' + new Date().toLocaleTimeString() + ' · ' + (data.retainedEvents ?? events.length) + ' retained transactions' + (data.source ? ' [' + data.source + ']' : '');
+        document.getElementById('transactions').textContent = totalFiltered;
+        const autoPausedNote = (currentPage > 1 || expandedId) ? ' · auto-refresh paused while inspecting' : '';
+        document.getElementById('updated').textContent =
+          'Last refreshed ' + new Date().toLocaleTimeString() +
+          ' · ' + totalFiltered + ' matching transactions (Page ' + currentPage + ' of ' + totalPages + ')' +
+          (data.source ? ' [' + data.source + ']' : '') +
+          autoPausedNote;
         render();
       } catch (error) {
         rows.replaceChildren(); const tr = node('tr'); const td = node('td', 'empty', 'Could not load logs: ' + error.message); td.colSpan = 10; tr.append(td); rows.append(tr); document.getElementById('updated').textContent = 'Log loading failed';
+      } finally {
+        isLoading = false;
       }
+    }
+
+    function onFilterChange() {
+      currentPage = 1;
+      expandedId = null;
+      load();
+    }
+
+    function resetAllFilters() {
+      document.getElementById('search').value = '';
+      document.getElementById('filter').value = 'ALL';
+      document.getElementById('directionFilter').value = 'ALL';
+      document.getElementById('methodFilter').value = 'ALL';
+      document.getElementById('module').value = '';
+      document.getElementById('roleFilter').value = 'ALL';
+      document.getElementById('startDate').value = '';
+      document.getElementById('endDate').value = '';
+      const uf = document.getElementById('logsUserFilter');
+      if (uf) uf.value = 'ALL';
+      currentPage = 1;
+      expandedId = null;
+      load();
     }
     document.addEventListener("sim-user-ready", async (e) => {
       const user = e.detail;
@@ -1494,7 +1787,7 @@
           sel.innerHTML = `<option value="ALL">👥 All Users</option><option value="SUPER_ADMIN">Super Admin Only</option>` +
             users.map(u => `<option value="${u.id}">@${u.username} (${u.displayName || u.username})</option>`).join("");
           wrap.style.display = "block";
-          sel.addEventListener("change", load);
+          sel.addEventListener("change", onFilterChange);
         }
       } catch (_) {}
     });
@@ -1549,12 +1842,25 @@
     if (confirmClearBtn) {
       confirmClearBtn.addEventListener('click', executeClearLogs);
     }
-    document.getElementById('filter').addEventListener('change', load);
-    document.getElementById('module').addEventListener('change', load);
-    document.getElementById('search').addEventListener('input', () => { clearTimeout(window._searchTimer); window._searchTimer = setTimeout(load, 350) });
+    document.getElementById('filter').addEventListener('change', onFilterChange);
+    document.getElementById('directionFilter').addEventListener('change', onFilterChange);
+    document.getElementById('methodFilter').addEventListener('change', onFilterChange);
+    document.getElementById('module').addEventListener('change', onFilterChange);
+    document.getElementById('roleFilter').addEventListener('change', onFilterChange);
+    document.getElementById('startDate').addEventListener('change', onFilterChange);
+    document.getElementById('endDate').addEventListener('change', onFilterChange);
+    document.getElementById('pageSize').addEventListener('change', onFilterChange);
+    document.getElementById('search').addEventListener('input', () => { clearTimeout(window._searchTimer); window._searchTimer = setTimeout(onFilterChange, 350); });
+    document.getElementById('resetFilters').addEventListener('click', resetAllFilters);
     document.getElementById('refresh').addEventListener('click', load);
     document.getElementById('clear').addEventListener('click', openClearModal);
-    load(); setInterval(load, 4000);
+    load();
+    setInterval(() => {
+      const autoEl = document.getElementById('autoRefreshToggle');
+      if (autoEl && autoEl.checked && currentPage === 1 && !expandedId) {
+        load();
+      }
+    }, 5000);
   </script>
   <script src="/assets/nav-auth.js"></script>
 </body>
