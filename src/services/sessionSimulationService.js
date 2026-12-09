@@ -740,8 +740,8 @@ async function handleStartSessionCommand(payload = {}) {
     try {
       const doc = new OcpiSession({
         ...sessionObj,
-        connectionProfileId: state.activeProfileId || targetLocation.connectionProfileId || null,
-        userId: targetLocation.userId || "SUPER_ADMIN",
+        connectionProfileId: ctx.profile?._id || payload._profileId || targetLocation.connectionProfileId || null,
+        userId: ctx.profile?.userId || targetLocation.userId || "SUPER_ADMIN",
       });
       await doc.save();
       await OcpiLocation.updateOne(
@@ -1231,8 +1231,8 @@ async function handleStopSessionCommand(payload = {}) {
     try {
       const cdrDoc = new OcpiCdr({
         ...cdrObj,
-        connectionProfileId: state.activeProfileId || activeSimulation.location?.connectionProfileId || null,
-        userId: activeSimulation.location?.userId || "SUPER_ADMIN",
+        connectionProfileId: stopCtx.profile?._id || activeSimulation.profileId || activeSimulation.location?.connectionProfileId || null,
+        userId: stopCtx.profile?.userId || activeSimulation.location?.userId || "SUPER_ADMIN",
       });
       await cdrDoc.save();
     } catch (cdrErr) {

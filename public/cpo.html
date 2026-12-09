@@ -931,6 +931,21 @@
       </header>
 
       <main>
+        <!-- Active CPO Connection Profile Switcher Bar (matching eMSP Dashboard) -->
+        <section class="panel" style="padding: 14px 18px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <span style="font-size: 13px; font-weight: 700; color: #334155;">Active CPO Connection:</span>
+            <select id="cpoProfileSwitcher" class="search-input" style="min-width: 280px; font-weight: 650; padding: 7px 12px;">
+              <option value="">Loading CPO connections…</option>
+            </select>
+            <span id="cpoSimPartyBadge" class="badge info" style="font-size: 11.5px;">Sim: —</span>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button type="button" class="outline btn-sm" id="btnRefreshCpoProfile" onclick="refreshCpoDashboardAll()">🔄 Refresh</button>
+            <a href="/" class="outline btn-sm" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">🔗 Manage Handshakes</a>
+          </div>
+        </section>
+
         <!-- Quick Banner for Location Builder -->
         <section class="panel"
           style="background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 100%); color: white; border: none; margin-bottom: 20px;">
@@ -1604,6 +1619,8 @@
     }
 
     let endpointsData = [];
+    let cpoConnectionsList = [];
+    let currentCpoProfileId = new URLSearchParams(window.location.search).get("profileId") || "";
     let rawPartnerToken = "";
     let rawSimToken = "";
     let showFullSimToken = false;
@@ -1671,10 +1688,65 @@
       return moduleColors[identifier.toLowerCase()] || "neutral";
     }
 
+    async function loadCpoConnections() {
+      const sel = document.getElementById("cpoProfileSwitcher");
+      if (!sel) return;
+      try {
+        const res = await fetch("/api/connections?role=CPO", { cache: "no-store" });
+        if (!res.ok) throw new Error("Failed to load CPO connections");
+        const data = await res.json();
+        cpoConnectionsList = (data.connections || []).filter(c => String(c.simulatorRole || "").toUpperCase() === "CPO");
+
+        sel.innerHTML = "";
+        if (!cpoConnectionsList.length) {
+          currentCpoProfileId = "";
+          sel.innerHTML = `<option value="">No CPO Connections (Create a CPO Handshake first)</option>`;
+          return;
+        }
+        if (!currentCpoProfileId || !cpoConnectionsList.some(c => c.id === currentCpoProfileId)) {
+          currentCpoProfileId = cpoConnectionsList[0].id;
+        }
+        cpoConnectionsList.forEach(c => {
+          const opt = document.createElement("option");
+          opt.value = c.id;
+          const simTag = c.simulatorParty ? ` [Sim: ${c.simulatorParty}]` : "";
+          opt.textContent = `[CPO] ${c.name || "Partner"} (${c.partnerParty || "Partner"})${simTag} · ${c.status}`;
+          if (c.id === currentCpoProfileId) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      } catch (err) {
+        console.error("loadCpoConnections error:", err);
+      }
+    }
+
+    async function switchCpoProfile(profileId) {
+      if (!profileId) return;
+      currentCpoProfileId = profileId;
+      const url = new URL(window.location);
+      url.searchParams.set("profileId", profileId);
+      window.history.pushState({}, "", url);
+      await fetch("/api/connections/select", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId }),
+      }).catch(() => {});
+      await refreshCpoDashboardAll();
+    }
+
+    async function refreshCpoDashboardAll() {
+      await loadStatus();
+      await loadLocationsForSelect();
+      await loadCpoSessions();
+      await loadCpoCdrs();
+    }
+
+    document.getElementById("cpoProfileSwitcher")?.addEventListener("change", (e) => {
+      if (e.target.value) switchCpoProfile(e.target.value);
+    });
+
     async function loadStatus() {
       try {
-        const urlParams = new URLSearchParams(window.location.search);
-        const profileId = urlParams.get('profileId');
+        const profileId = currentCpoProfileId || new URLSearchParams(window.location.search).get("profileId");
         const fetchUrl = profileId ? `/api/status?profileId=${encodeURIComponent(profileId)}` : "/api/status?role=CPO";
         const res = await fetch(fetchUrl);
         if (!res.ok) throw new Error("Could not load CPO status (HTTP " + res.status + ")");
@@ -1693,6 +1765,10 @@
         const partner = (data.partnerRoles || []).find(r => r.role === "EMSP") || data.partnerRoles?.[0] || {};
         const party = (partner.country_code || "DE") + " / " + (partner.party_id || "CCL");
         document.getElementById("partyDisplay").textContent = party;
+        const simPartyBadge = document.getElementById("cpoSimPartyBadge");
+        if (simPartyBadge) {
+          simPartyBadge.textContent = `Sim: ${data.countryCode || "IN"} / ${data.partyId || "—"}`;
+        }
         document.getElementById("partnerNameDisplay").textContent = (partner.business_details?.name || "ChargeCloud UAT") + ` (${partner.role || "eMSP"})`;
 
         document.getElementById("versionsUrlDisplay").textContent = data.remoteVersionsUrl || "—";
@@ -2045,7 +2121,7 @@
         btn.textContent = "Setting BLOCKED…";
       }
       try {
-        const activePid = new URLSearchParams(window.location.search).get("profileId") || undefined;
+        const activePid = currentCpoProfileId || new URLSearchParams(window.location.search).get("profileId") || undefined;
         const res = await fetch(`/api/cpo/locations/${encodeURIComponent(locId)}/evses/${encodeURIComponent(evseUid || "")}/status`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2306,8 +2382,7 @@
     };
 
     window.pushLocationsFromCpoDashboard = async function () {
-      const urlParams = new URLSearchParams(window.location.search);
-      const profileId = urlParams.get('profileId');
+      const profileId = currentCpoProfileId || new URLSearchParams(window.location.search).get('profileId');
 
       if (!confirm("Push all locations configured in the Location Builder directly to this connected partner eMSP?")) {
         return;
@@ -2491,7 +2566,10 @@
 
     async function loadCpoSessions() {
       try {
-        const res = await fetch("/api/cpo/sessions");
+        const url = currentCpoProfileId
+          ? `/api/cpo/sessions?profileId=${encodeURIComponent(currentCpoProfileId)}`
+          : "/api/cpo/sessions";
+        const res = await fetch(url, { cache: "no-store" });
         if (!res.ok) throw new Error("Failed to fetch CPO sessions");
         const data = await res.json();
         cpoSessionsList = data.sessions || [];
@@ -2506,7 +2584,10 @@
 
     async function loadCpoCdrs() {
       try {
-        const res = await fetch("/api/cpo/cdrs");
+        const url = currentCpoProfileId
+          ? `/api/cpo/cdrs?profileId=${encodeURIComponent(currentCpoProfileId)}`
+          : "/api/cpo/cdrs";
+        const res = await fetch(url, { cache: "no-store" });
         if (!res.ok) throw new Error("Failed to fetch CPO CDRs");
         const data = await res.json();
         cpoCdrsList = data.cdrs || [];
@@ -2541,10 +2622,11 @@
     document.getElementById("cpoCdrSearch")?.addEventListener("input", renderCpoCdrsTable);
 
     // Initial Load and Auto-Refresh Polling every 2.5 seconds
-    loadLocationsForSelect();
-    loadSimulationState();
-    loadCpoSessions();
-    loadCpoCdrs();
+    (async function initCpoDashboard() {
+      await loadCpoConnections();
+      await refreshCpoDashboardAll();
+      loadSimulationState();
+    })();
     setInterval(loadSimulationState, 2500);
     setInterval(() => {
       loadCpoSessions();
