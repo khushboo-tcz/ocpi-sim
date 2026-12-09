@@ -754,23 +754,29 @@ async function sendStartSessionCommand({
   const commandUid = crypto.randomUUID();
   const responseUrl = `${CONFIG.baseUrl}/ocpi/emsp/2.2.1/commands/START_SESSION/${commandUid}`;
 
-  const partner = profile.partnerRoles?.[0] || {};
-  const partnerCountry = partner.country_code || "IN";
-  const partnerParty = partner.party_id || "CZS";
+  const simCountry = (profile.simulatorCountryCode || simulator.countryCode || "IN").toUpperCase();
+  const simParty = (profile.simulatorPartyId || simulator.partyId || "CZS").toUpperCase();
 
   const baseToken = token || {
-    country_code: partnerCountry,
-    party_id: partnerParty,
     uid: "TOK-998877",
     type: "RFID",
-    contract_id: `${partnerParty}-CONTRACT-001`,
   };
+
+  // Always use the active eMSP handshake's simulator country_code & party_id
+  const customContract = baseToken.contract_id && !/^CZS-CONTRACT-001$/i.test(String(baseToken.contract_id).trim())
+    ? String(baseToken.contract_id).trim()
+    : `${simParty}-CONTRACT-001`;
 
   // Ensure full OCPI 2.2.1 Token object (issuer, valid, whitelist, last_updated are mandatory)
   const allowedWhitelist = ["ALWAYS", "ALLOWED", "ALLOWED_OFFLINE", "NEVER"];
   const wl = String(baseToken.whitelist || "ALLOWED").toUpperCase();
   const sessionToken = {
     ...baseToken,
+    country_code: simCountry,
+    party_id: simParty,
+    uid: baseToken.uid || "TOK-998877",
+    type: baseToken.type || "RFID",
+    contract_id: customContract,
     issuer: baseToken.issuer || "ChargeRoam",
     valid: typeof baseToken.valid === "boolean" ? baseToken.valid : true,
     whitelist: allowedWhitelist.includes(wl) ? wl : "ALLOWED",

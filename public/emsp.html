@@ -1222,6 +1222,16 @@
         <label>Connector ID</label>
         <input type="text" id="cmdConnectorId" readonly style="background: #f1f5f9;">
       </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label>Simulator Country Code (from Handshake)</label>
+          <input type="text" id="cmdSimCountryCode" readonly style="background: #eff6ff; color: #1d4ed8; font-weight: 700;">
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label>Simulator Party ID (from Handshake)</label>
+          <input type="text" id="cmdSimPartyId" readonly style="background: #eff6ff; color: #1d4ed8; font-weight: 700;">
+        </div>
+      </div>
       <div class="form-group" style="margin-bottom: 12px;">
         <label>eMSP User Token (RFID / Contract)</label>
         <input type="text" id="cmdTokenUid" value="TOK-998877">
@@ -2256,9 +2266,14 @@
   // COMMANDS: START & STOP SESSION
   // =========================================================================
   function openStartSessionModal(locId, evseUid, connId) {
+    const activeConn = (connectionsList || []).find(c => String(c.id) === String(currentProfileId));
+    const simCc = (activeConn?.simulatorCountryCode || rawStatus?.countryCode || "IN").toUpperCase();
+    const simPid = (activeConn?.simulatorPartyId || rawStatus?.partyId || "CZS").toUpperCase();
     document.getElementById("cmdLocationId").value = locId;
     document.getElementById("cmdEvseUid").value = evseUid;
     document.getElementById("cmdConnectorId").value = connId;
+    document.getElementById("cmdSimCountryCode").value = simCc;
+    document.getElementById("cmdSimPartyId").value = simPid;
     document.getElementById("cmdResultBox").style.display = "none";
     openModal("startSessionModal");
   }
@@ -2268,17 +2283,20 @@
     btn.disabled = true;
     btn.textContent = "Sending Command…";
 
+    const simCountry = (document.getElementById("cmdSimCountryCode").value || rawStatus?.countryCode || "IN").trim().toUpperCase();
+    const simParty = (document.getElementById("cmdSimPartyId").value || rawStatus?.partyId || "CZS").trim().toUpperCase();
+
     const payload = {
       profileId: currentProfileId,
       locationId: document.getElementById("cmdLocationId").value,
       evseUid: document.getElementById("cmdEvseUid").value,
       connectorId: document.getElementById("cmdConnectorId").value,
       token: {
-        country_code: "IN",
-        party_id: "CZS",
+        country_code: simCountry,
+        party_id: simParty,
         uid: document.getElementById("cmdTokenUid").value.trim() || "TOK-998877",
         type: "RFID",
-        contract_id: "CZS-CONTRACT-001",
+        contract_id: `${simParty}-CONTRACT-001`,
         issuer: "ChargeRoam",
         valid: true,
         whitelist: document.getElementById("cmdTokenWhitelist").value || "ALLOWED",
