@@ -1839,15 +1839,54 @@ async function enrichWithHandshakeAttribution(items, ownerId, isSuperAdmin) {
   });
 }
 
+async function buildCpoProfileSessionFilter(profileId) {
+  if (!profileId || !mongoose.isValidObjectId(profileId)) return null;
+  const prof = await OcpiConnectionProfile.findById(profileId).lean();
+  if (!prof) return { connectionProfileId: profileId };
+
+  const orClauses = [{ connectionProfileId: prof._id }];
+  // Also match legacy sessions/CDRs (without connectionProfileId) via partner's cdr_token country_code/party_id
+  const partnerClauses = [];
+  for (const r of prof.partnerRoles || []) {
+    if (r.country_code && r.party_id) {
+      partnerClauses.push({
+        "cdr_token.country_code": String(r.country_code).toUpperCase(),
+        "cdr_token.party_id": String(r.party_id).toUpperCase(),
+      });
+    }
+  }
+  if (partnerClauses.length) {
+    orClauses.push({
+      $and: [
+        { $or: [{ connectionProfileId: null }, { connectionProfileId: { $exists: false } }] },
+        { $or: partnerClauses },
+      ],
+    });
+  }
+  // Also match by simulator's own country_code + party_id for legacy sessions without connectionProfileId
+  if (prof.simulatorCountryCode && prof.simulatorPartyId) {
+    orClauses.push({
+      $and: [
+        { $or: [{ connectionProfileId: null }, { connectionProfileId: { $exists: false } }] },
+        { country_code: String(prof.simulatorCountryCode).toUpperCase(), party_id: String(prof.simulatorPartyId).toUpperCase() },
+      ],
+    });
+  }
+  return { $or: orClauses };
+}
+
 // GET /api/cpo/sessions
 router.get("/cpo/sessions", async (req, res) => {
   const ownerId = getReqUserId(req);
   let sessions = [];
   if (getConnectionStatus() === "CONNECTED") {
-    const filter = req.user?.isSuperAdmin ? {} : { userId: ownerId };
-    if (req.query.profileId && mongoose.isValidObjectId(req.query.profileId)) {
-      filter.connectionProfileId = req.query.profileId;
+    const clauses = [];
+    if (!req.user?.isSuperAdmin) clauses.push({ userId: ownerId });
+    if (req.query.profileId && req.query.profileId !== "ALL" && mongoose.isValidObjectId(req.query.profileId)) {
+      const profFilter = await buildCpoProfileSessionFilter(req.query.profileId);
+      if (profFilter) clauses.push(profFilter);
     }
+    const filter = clauses.length > 1 ? { $and: clauses } : (clauses[0] || {});
     sessions = await OcpiSession.find(filter).sort({ last_updated: -1 }).lean();
     sessions = await enrichWithHandshakeAttribution(sessions, ownerId, Boolean(req.user?.isSuperAdmin));
   } else {
@@ -1925,10 +1964,13 @@ router.get("/cpo/cdrs", async (req, res) => {
   const ownerId = getReqUserId(req);
   let cdrs = [];
   if (getConnectionStatus() === "CONNECTED") {
-    const filter = req.user?.isSuperAdmin ? {} : { userId: ownerId };
-    if (req.query.profileId && mongoose.isValidObjectId(req.query.profileId)) {
-      filter.connectionProfileId = req.query.profileId;
+    const clauses = [];
+    if (!req.user?.isSuperAdmin) clauses.push({ userId: ownerId });
+    if (req.query.profileId && req.query.profileId !== "ALL" && mongoose.isValidObjectId(req.query.profileId)) {
+      const profFilter = await buildCpoProfileSessionFilter(req.query.profileId);
+      if (profFilter) clauses.push(profFilter);
     }
+    const filter = clauses.length > 1 ? { $and: clauses } : (clauses[0] || {});
     cdrs = await OcpiCdr.find(filter).sort({ last_updated: -1 }).lean();
     cdrs = await enrichWithHandshakeAttribution(cdrs, ownerId, Boolean(req.user?.isSuperAdmin));
   } else {

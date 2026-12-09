@@ -1289,6 +1289,9 @@
                 <div class="panel-subtitle">All charging sessions created, simulated, or pushed as CPO</div>
               </div>
               <div style="display: flex; gap: 8px; align-items: center;">
+                <label style="font-size: 12px; color: #475569; display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
+                  <input type="checkbox" id="cpoSessionsShowAll" onchange="loadCpoSessions()"> Show all handshakes
+                </label>
                 <button type="button" id="btnRefreshCpoSessions" class="outline btn-sm">🔄 Refresh Sessions</button>
               </div>
             </div>
@@ -1342,6 +1345,9 @@
                 <div class="panel-subtitle">All CDRs generated and pushed to partner eMSP after completed sessions</div>
               </div>
               <div style="display: flex; gap: 8px; align-items: center;">
+                <label style="font-size: 12px; color: #475569; display: inline-flex; align-items: center; gap: 5px; cursor: pointer;">
+                  <input type="checkbox" id="cpoCdrsShowAll" onchange="loadCpoCdrs()"> Show all handshakes
+                </label>
                 <button type="button" id="btnRefreshCpoCdrs" class="outline btn-sm">🔄 Refresh CDRs</button>
               </div>
             </div>
@@ -2566,9 +2572,10 @@
 
     async function loadCpoSessions() {
       try {
-        const url = currentCpoProfileId
+        const showAll = document.getElementById("cpoSessionsShowAll")?.checked;
+        const url = (!showAll && currentCpoProfileId)
           ? `/api/cpo/sessions?profileId=${encodeURIComponent(currentCpoProfileId)}`
-          : "/api/cpo/sessions";
+          : "/api/cpo/sessions?profileId=ALL";
         const res = await fetch(url, { cache: "no-store" });
         if (!res.ok) throw new Error("Failed to fetch CPO sessions");
         const data = await res.json();
@@ -2584,9 +2591,10 @@
 
     async function loadCpoCdrs() {
       try {
-        const url = currentCpoProfileId
+        const showAll = document.getElementById("cpoCdrsShowAll")?.checked;
+        const url = (!showAll && currentCpoProfileId)
           ? `/api/cpo/cdrs?profileId=${encodeURIComponent(currentCpoProfileId)}`
-          : "/api/cpo/cdrs";
+          : "/api/cpo/cdrs?profileId=ALL";
         const res = await fetch(url, { cache: "no-store" });
         if (!res.ok) throw new Error("Failed to fetch CPO CDRs");
         const data = await res.json();
