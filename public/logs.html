@@ -258,6 +258,28 @@
       font-size: 13px;
     }
 
+    .header-danger-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(239, 68, 68, 0.14);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      padding: 8px 13px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .header-danger-btn:hover {
+      background: #dc2626;
+      color: #ffffff;
+      border-color: #ef4444;
+    }
+
     .sidebar-toggle-btn {
       display: none;
       background: rgba(255, 255, 255, 0.08);
@@ -1070,6 +1092,7 @@
                 style="margin-left: 8px;">DB: Checking…</span></p>
           </div>
         </div>
+        <button id="clear" type="button" class="header-danger-btn" title="Permanently delete retained traffic logs">🗑️ Clear Logs</button>
       </header>
   <main>
     <section class="stats">
@@ -1144,7 +1167,6 @@
           </label>
           <button id="resetFilters" type="button" class="outline">↺ Reset</button>
           <button id="refresh" type="button">🔄 Refresh</button>
-          <button id="clear" type="button" class="secondary">Clear logs</button>
         </div>
       </div>
 
