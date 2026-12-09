@@ -1116,6 +1116,9 @@
 
       <div class="toolbar-row-2">
         <div class="toolbar-row-2-left">
+          <div class="field" style="min-width: 230px;"><label for="profileFilter">Handshake</label><select id="profileFilter">
+              <option value="ALL">🤝 All Handshakes</option>
+            </select></div>
           <div class="field" style="min-width: 115px;"><label for="roleFilter">Sim Role</label><select id="roleFilter">
               <option value="ALL">All roles</option>
               <option value="CPO">CPO</option>
@@ -1254,6 +1257,7 @@
     let totalFiltered = 0;
     let pageSize = 50;
     let isLoading = false;
+    const profileLabelMap = new Map();
     function node(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n }
     function pretty(value) { if (value === undefined || value === null) return '—'; if (typeof value === 'string') return value; try { return JSON.stringify(value, null, 2) } catch { return String(value) } }
     function badge(text, kind = 'neutral') { return node('span', 'badge ' + kind, text) }
@@ -1379,6 +1383,7 @@
             direction: e.direction || 'OUTBOUND',
             module: e.module || 'ocpi',
             simulatorRole: e.simulatorRole || 'EMSP',
+            profileId: e.profileId || null,
             requestId: e.requestId || id,
             correlationId: e.correlationId || null,
             durationMs: e.durationMs ?? null,
@@ -1573,6 +1578,7 @@
       addMeta('Correlation ID', tx.correlationId);
       addMeta('Role', tx.simulatorRole);
       addMeta('Module', tx.module);
+      if (tx.profileId) addMeta('Handshake', profileLabelMap.get(tx.profileId) || tx.profileId);
       if (tx.durationMs != null) addMeta('Duration', tx.durationMs + ' ms');
 
       td.append(grid, meta);
@@ -1694,6 +1700,39 @@
       } catch (e) { }
     }
 
+    async function loadHandshakesForFilter() {
+      const sel = document.getElementById('profileFilter');
+      if (!sel) return;
+      try {
+        const res = await fetch('/api/connections', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const profiles = data.connections || data.profiles || (Array.isArray(data) ? data : []);
+        profileLabelMap.clear();
+        const currentVal = sel.value || new URLSearchParams(window.location.search).get('profileId') || 'ALL';
+        const options = ['<option value="ALL">🤝 All Handshakes</option>'];
+        for (const p of profiles) {
+          const pid = p.id || p._id;
+          if (!pid) continue;
+          const name = p.partnerName || p.name || 'Partner';
+          const partnerCode = [p.partnerCountryCode || p.countryCode, p.partnerPartyId || p.partyId].filter(Boolean).join('/');
+          const simCode = [p.simulatorCountryCode, p.simulatorPartyId].filter(Boolean).join('/');
+          const role = p.role || '';
+          const label = `${name}${partnerCode ? ' (' + partnerCode + ')' : ''}${simCode ? ' · Sim: ' + simCode : ''}${role ? ' [' + role + ']' : ''}`;
+          profileLabelMap.set(String(pid), label);
+          const opt = document.createElement('option');
+          opt.value = String(pid);
+          opt.textContent = label;
+          options.push(opt.outerHTML);
+        }
+        options.push('<option value="UNLINKED">Unlinked / No Handshake</option>');
+        sel.innerHTML = options.join('');
+        if ([...sel.options].some(o => o.value === currentVal)) {
+          sel.value = currentVal;
+        }
+      } catch (_) {}
+    }
+
     async function load() {
       if (isLoading) return;
       isLoading = true;
@@ -1704,6 +1743,7 @@
         const method = document.getElementById('methodFilter').value;
         const module = document.getElementById('module').value;
         const role = document.getElementById('roleFilter').value;
+        const profileId = document.getElementById('profileFilter')?.value || 'ALL';
         const search = document.getElementById('search').value.trim();
         const startDateVal = document.getElementById('startDate').value;
         const endDateVal = document.getElementById('endDate').value;
@@ -1719,6 +1759,7 @@
         if (method && method !== 'ALL') params.set('method', method);
         if (module) params.set('module', module);
         if (role && role !== 'ALL') params.set('role', role);
+        if (profileId && profileId !== 'ALL') params.set('profileId', profileId);
         if (search) params.set('search', search);
         if (startDateVal) params.set('startDate', new Date(startDateVal).toISOString());
         if (endDateVal) params.set('endDate', new Date(endDateVal).toISOString());
@@ -1765,6 +1806,8 @@
       document.getElementById('methodFilter').value = 'ALL';
       document.getElementById('module').value = '';
       document.getElementById('roleFilter').value = 'ALL';
+      const pf = document.getElementById('profileFilter');
+      if (pf) pf.value = 'ALL';
       document.getElementById('startDate').value = '';
       document.getElementById('endDate').value = '';
       const uf = document.getElementById('logsUserFilter');
@@ -1847,6 +1890,7 @@
     document.getElementById('methodFilter').addEventListener('change', onFilterChange);
     document.getElementById('module').addEventListener('change', onFilterChange);
     document.getElementById('roleFilter').addEventListener('change', onFilterChange);
+    document.getElementById('profileFilter').addEventListener('change', onFilterChange);
     document.getElementById('startDate').addEventListener('change', onFilterChange);
     document.getElementById('endDate').addEventListener('change', onFilterChange);
     document.getElementById('pageSize').addEventListener('change', onFilterChange);
@@ -1854,7 +1898,7 @@
     document.getElementById('resetFilters').addEventListener('click', resetAllFilters);
     document.getElementById('refresh').addEventListener('click', load);
     document.getElementById('clear').addEventListener('click', openClearModal);
-    load();
+    loadHandshakesForFilter().then(load);
     setInterval(() => {
       const autoEl = document.getElementById('autoRefreshToggle');
       if (autoEl && autoEl.checked && currentPage === 1 && !expandedId) {

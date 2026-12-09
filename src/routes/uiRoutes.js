@@ -2040,6 +2040,9 @@ router.get("/logs", async (req, res) => {
   const roleFilter = req.query.role && String(req.query.role).toUpperCase() !== "ALL"
     ? String(req.query.role).toUpperCase()
     : null;
+  const profileIdFilter = req.query.profileId && String(req.query.profileId).trim() !== "ALL"
+    ? String(req.query.profileId).trim()
+    : null;
   const directionFilter = req.query.direction && String(req.query.direction).toUpperCase() !== "ALL"
     ? String(req.query.direction).toUpperCase()
     : null;
@@ -2083,6 +2086,18 @@ router.get("/logs", async (req, res) => {
       }
 
       const andConditions = [...tenantConditions];
+      const statsBaseConditions = [...tenantConditions];
+
+      if (profileIdFilter) {
+        if (profileIdFilter === "UNLINKED") {
+          andConditions.push({ profileId: null });
+          statsBaseConditions.push({ profileId: null });
+        } else if (mongoose.Types.ObjectId.isValid(profileIdFilter)) {
+          const pidObj = new mongoose.Types.ObjectId(profileIdFilter);
+          andConditions.push({ profileId: pidObj });
+          statsBaseConditions.push({ profileId: pidObj });
+        }
+      }
 
       if (filter === "REQUEST") {
         andConditions.push({ $or: [{ type: "REQUEST" }, { type: "TRANSACTION" }] });
@@ -2195,8 +2210,7 @@ router.get("/logs", async (req, res) => {
       }
 
       const query = andConditions.length ? { $and: andConditions } : {};
-      const tenantBase = tenantConditions.length ? { $and: tenantConditions } : {};
-      const withTenant = (cond) => (tenantConditions.length ? { $and: [...tenantConditions, cond] } : cond);
+      const withTenant = (cond) => (statsBaseConditions.length ? { $and: [...statsBaseConditions, cond] } : cond);
 
       const [
         totalDocuments,
@@ -2304,6 +2318,7 @@ router.get("/logs", async (req, res) => {
           transportErrorCode: errObj ? errObj.code : doc.transportErrorCode,
           transportErrorMessage: errObj ? errObj.message : doc.transportErrorMessage,
           simulatorRole: doc.simulatorRole,
+          profileId: doc.profileId ? doc.profileId.toString() : null,
         };
       }
 
@@ -2349,6 +2364,11 @@ router.get("/logs", async (req, res) => {
       if (methodFilter && entryMethod !== methodFilter) return false;
       if (moduleFilter && entry.module !== moduleFilter) return false;
       if (roleFilter && entry.simulatorRole !== roleFilter) return false;
+      if (profileIdFilter) {
+        const entryPid = entry.profileId ? String(entry.profileId) : null;
+        if (profileIdFilter === "UNLINKED" && entryPid !== null) return false;
+        if (profileIdFilter !== "UNLINKED" && entryPid !== profileIdFilter) return false;
+      }
       if (statusFilter !== null && !isNaN(statusFilter) && http !== statusFilter) return false;
       if (startDate && !isNaN(startDate.getTime()) && entryTime && entryTime < startDate) return false;
       if (endDate && !isNaN(endDate.getTime()) && entryTime && entryTime > endDate) return false;
