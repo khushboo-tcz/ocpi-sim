@@ -164,6 +164,7 @@ async function validateEmspAuth(req, res, next) {
  * Creates/updates OcpiConnectionProfile and stores endpoints in OcpiEndpoint mapped to profileId.
  */
 async function performEmspHandshake({
+  userId = "SUPER_ADMIN",
   profileId,
   connectionName,
   partnerVersionsUrl,
@@ -203,6 +204,7 @@ async function performEmspHandshake({
     versionsResult = await trackedRequest("GET", cleanUrl, {
       headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
       timeout: 15000,
+      userId,
     });
 
     const resBody = versionsResult?.data;
@@ -228,6 +230,7 @@ async function performEmspHandshake({
         versionsResult = await trackedRequest("GET", cleanUrl, {
           headers: requestHeaders(cleanToken, correlationId, { raw: true }),
           timeout: 15000,
+          userId,
         });
         const retryBody = versionsResult?.data;
         if (retryBody && (retryBody.status_code === 2002 || retryBody.status_code === 2001)) {
@@ -258,6 +261,7 @@ async function performEmspHandshake({
   const detailsResult = await trackedRequest("GET", selectedVersion.url, {
     headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
     timeout: 15000,
+    userId,
   });
   const details = unwrapOcpiResponse(detailsResult);
   const endpoints = details.endpoints || [];
@@ -305,6 +309,7 @@ async function performEmspHandshake({
     {
       headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
       timeout: 15000,
+      userId,
     },
     {
       token: registrationToken,
@@ -339,6 +344,7 @@ async function performEmspHandshake({
 
   if (!profile) {
     profile = new OcpiConnectionProfile({
+      userId: userId || "SUPER_ADMIN",
       name: connectionName || partnerName,
       simulatorRole: "EMSP",
       connectionMode: "HANDSHAKE",
@@ -368,6 +374,22 @@ async function performEmspHandshake({
   profile.lastError = null;
   profile.lastHandshakeAt = new Date();
   await profile.save();
+
+  // Link all handshake traffic logs (versions, details, credentials) to this profile
+  try {
+    await OcpiApiLog.updateMany(
+      { correlationId, $or: [{ profileId: null }, { profileId: { $exists: false } }] },
+      { $set: { profileId: profile._id, userId: profile.userId || userId || "SUPER_ADMIN" } }
+    );
+    for (const entry of getMemoryLogs()) {
+      if (entry.correlationId === correlationId && !entry.profileId) {
+        entry.profileId = String(profile._id);
+        entry.userId = profile.userId || userId || "SUPER_ADMIN";
+      }
+    }
+  } catch (logLinkErr) {
+    console.warn("[EMSP Handshake] Failed to backfill profileId on handshake logs:", logLinkErr.message);
+  }
 
   // 6. Store discovered version doc
   let versionDoc = await OcpiVersion.findOne({ profileId: profile._id, version: CONFIG.version });
@@ -417,6 +439,7 @@ async function performEmspHandshake({
     });
     if (!cpoProfile) {
       cpoProfile = new OcpiConnectionProfile({
+        userId: userId || "SUPER_ADMIN",
         name: `${partnerName} (as CPO ➔ Partner eMSP)`,
         simulatorRole: "CPO",
         connectionMode: "HANDSHAKE",

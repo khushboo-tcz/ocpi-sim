@@ -107,6 +107,52 @@ function buildTenantVisibilityFilter(userId) {
   return { $or: [{ userId }, { assignedUserIds: userId }] };
 }
 
+/**
+ * Link any historical unlinked (profileId: null) handshake logs (GET /versions, GET /details, POST /credentials)
+ * back to their OcpiConnectionProfile so assigned users can see everything sent/received in that handshake.
+ */
+async function backfillUnlinkedHandshakeLogs(profiles = []) {
+  if (getConnectionStatus() !== "CONNECTED" || !Array.isArray(profiles) || !profiles.length) return;
+  try {
+    for (const p of profiles) {
+      if (!p?._id) continue;
+      const urls = [p.remoteVersionsUrl, p.remoteCredentialsUrl]
+        .filter((u) => typeof u === "string" && u.trim())
+        .map((u) => u.trim());
+      if (!urls.length) continue;
+
+      const urlVariants = [...new Set(urls.flatMap((u) => {
+        const stripped = u.replace(/\/+$/, "");
+        return [stripped, `${stripped}/`];
+      }))];
+
+      const unlinkedFilter = { $or: [{ profileId: null }, { profileId: { $exists: false } }] };
+      const matched = await OcpiApiLog.find({
+        $and: [
+          unlinkedFilter,
+          { $or: [{ url: { $in: urlVariants } }, { "request.url": { $in: urlVariants } }] },
+        ],
+      })
+        .select("_id correlationId")
+        .lean();
+
+      if (!matched.length) continue;
+      const corrIds = [...new Set(matched.map((m) => m.correlationId).filter(Boolean))];
+      const ids = matched.map((m) => m._id);
+
+      const updateOr = [{ _id: { $in: ids } }];
+      if (corrIds.length) updateOr.push({ correlationId: { $in: corrIds } });
+
+      await OcpiApiLog.updateMany(
+        { $and: [unlinkedFilter, { $or: updateOr }] },
+        { $set: { profileId: p._id } }
+      );
+    }
+  } catch (err) {
+    console.warn("[Logs] Handshake log backfill warning:", err.message);
+  }
+}
+
 async function consumeUserAction(req, permissionKey, actionLabel) {
   if (!req.user || req.user.isSuperAdmin) return { allowed: true };
   if (permissionKey && req.user.permissions && req.user.permissions[permissionKey] === false) {
@@ -245,10 +291,15 @@ router.post("/handshake", async (req, res) => {
       return res.status(actionCheck.status || 403).json({ status: "ERROR", error: actionCheck.error });
     }
 
+    const correlationId = crypto.randomUUID();
+
     // Generate a unique per-handshake inbound token (Token C) and register it BEFORE calling partner
     // so the partner's immediate callback to /ocpi/versions & /ocpi/2.2.1/details authenticates cleanly.
     const handshakeLocalToken = "SIM-" + crypto.randomUUID().replace(/-/g, "").toUpperCase();
-    registerPendingHandshakeToken(handshakeLocalToken, isBothRole ? "BOTH" : nextRole);
+    registerPendingHandshakeToken(handshakeLocalToken, isBothRole ? "BOTH" : nextRole, {
+      correlationId,
+      userId: ownerId,
+    });
     state.localToken = handshakeLocalToken;
 
     simulator.role = isBothRole ? "BOTH" : nextRole;
@@ -262,7 +313,6 @@ router.post("/handshake", async (req, res) => {
     state.partnerEndpoints = [];
     state.partnerLocationsUrl = null;
 
-    const correlationId = crypto.randomUUID();
     log("Outgoing handshake started", { partnerVersionsUrl: cleanVersionsUrl, role: simulator.role, tokenHeaderFormat: requestedFormat });
 
     let useRawToken = requestedFormat === "raw";
@@ -274,6 +324,7 @@ router.post("/handshake", async (req, res) => {
       versionsResult = await trackedRequest("GET", cleanVersionsUrl, {
         headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
         timeout: 15000,
+        userId: ownerId,
       });
 
       const resBody = versionsResult?.data;
@@ -299,6 +350,7 @@ router.post("/handshake", async (req, res) => {
           versionsResult = await trackedRequest("GET", cleanVersionsUrl, {
             headers: requestHeaders(cleanToken, correlationId, { raw: true }),
             timeout: 15000,
+            userId: ownerId,
           });
           const retryBody = versionsResult?.data;
           if (retryBody && (retryBody.status_code === 2002 || retryBody.status_code === 2001)) {
@@ -324,6 +376,7 @@ router.post("/handshake", async (req, res) => {
     const detailsResult = await trackedRequest("GET", selectedVersion.url, {
       headers: requestHeaders(cleanToken, correlationId, { raw: useRawToken }),
       timeout: 15000,
+      userId: ownerId,
     });
     const details = unwrapOcpiResponse(detailsResult);
     const endpoints = details.endpoints || [];
@@ -454,6 +507,23 @@ router.post("/handshake", async (req, res) => {
 
     if (activeProfileDoc?._id) {
       state.activeProfileId = String(activeProfileDoc._id);
+      // Link all handshake traffic logs (versions, details, credentials, and partner callbacks) to this profile
+      try {
+        if (getConnectionStatus() === "CONNECTED") {
+          await OcpiApiLog.updateMany(
+            { correlationId, $or: [{ profileId: null }, { profileId: { $exists: false } }] },
+            { $set: { profileId: activeProfileDoc._id, userId: ownerId } }
+          );
+        }
+        for (const entry of getMemoryLogs()) {
+          if (entry.correlationId === correlationId && !entry.profileId) {
+            entry.profileId = String(activeProfileDoc._id);
+            entry.userId = ownerId;
+          }
+        }
+      } catch (logLinkErr) {
+        console.warn("[Handshake] Failed to backfill profileId on handshake logs:", logLinkErr.message);
+      }
     }
 
     log("Credentials exchange completed", {
@@ -507,7 +577,7 @@ router.get("/status", async (req, res) => {
         return res.status(403).json({ status: "ERROR", error: "Forbidden: Connection profile not found or not owned by you." });
       }
     } else {
-      const q = { ...buildTenantVisibilityFilter(ownerId) };
+      const q = req.user?.isSuperAdmin ? {} : { ...buildTenantVisibilityFilter(ownerId) };
       if (req.query.role && ["EMSP", "CPO"].includes(String(req.query.role).toUpperCase())) {
         q.simulatorRole = String(req.query.role).toUpperCase();
       }
@@ -789,6 +859,7 @@ router.put("/connections/:id/assign", async (req, res) => {
       const cleanIds = [...new Set(req.body.assignedUserIds.map(String).filter((uid) => mongoose.isValidObjectId(uid)))];
       profile.assignedUserIds = cleanIds;
       await profile.save();
+      await backfillUnlinkedHandshakeLogs([profile]);
       return res.json({
         success: true,
         message: cleanIds.length
@@ -1321,10 +1392,30 @@ router.get("/cpo/locations", async (req, res) => {
     if (req.user?.isSuperAdmin) {
       const filterUser = req.query.userId ? String(req.query.userId).trim() : "ALL";
       if (filterUser && filterUser !== "ALL") {
-        Object.assign(filter, buildTenantVisibilityFilter(filterUser));
+        const userProfiles = getConnectionStatus() === "CONNECTED"
+          ? await OcpiConnectionProfile.find(buildTenantVisibilityFilter(filterUser)).select("_id").lean()
+          : [];
+        const userProfileIds = userProfiles.map((p) => p._id);
+        Object.assign(filter, {
+          $or: [
+            { userId: filterUser },
+            { assignedUserIds: filterUser },
+            ...(userProfileIds.length ? [{ connectionProfileId: { $in: userProfileIds } }] : []),
+          ],
+        });
       }
     } else {
-      Object.assign(filter, buildTenantVisibilityFilter(ownerId));
+      const accessibleProfiles = getConnectionStatus() === "CONNECTED"
+        ? await OcpiConnectionProfile.find(buildTenantVisibilityFilter(ownerId)).select("_id").lean()
+        : [];
+      const accessibleProfileIds = accessibleProfiles.map((p) => p._id);
+      Object.assign(filter, {
+        $or: [
+          { userId: ownerId },
+          { assignedUserIds: ownerId },
+          ...(accessibleProfileIds.length ? [{ connectionProfileId: { $in: accessibleProfileIds } }] : []),
+        ],
+      });
     }
     if (req.query.profileId && mongoose.isValidObjectId(req.query.profileId)) {
       filter.connectionProfileId = req.query.profileId;
@@ -1380,9 +1471,19 @@ router.get("/cpo/locations/:id", async (req, res) => {
     const { id } = req.params;
     let location = null;
     if (getConnectionStatus() === "CONNECTED") {
-      const locFilter = req.user?.isSuperAdmin
-        ? { id }
-        : { id, ...buildTenantVisibilityFilter(ownerId) };
+      let locFilter = { id };
+      if (!req.user?.isSuperAdmin) {
+        const accessibleProfiles = await OcpiConnectionProfile.find(buildTenantVisibilityFilter(ownerId)).select("_id").lean();
+        const accessibleProfileIds = accessibleProfiles.map((p) => p._id);
+        locFilter = {
+          id,
+          $or: [
+            { userId: ownerId },
+            { assignedUserIds: ownerId },
+            ...(accessibleProfileIds.length ? [{ connectionProfileId: { $in: accessibleProfileIds } }] : []),
+          ],
+        };
+      }
       const doc = await OcpiLocation.findOne(locFilter).lean();
       if (doc) {
         location = {
@@ -1777,7 +1878,13 @@ router.get("/cpo/tariffs", async (req, res) => {
     const ownerId = getReqUserId(req);
     let tariffs = [];
     if (getConnectionStatus() === "CONNECTED") {
-      const docs = await OcpiTariff.find({ userId: ownerId }).sort({ last_updated: -1 }).lean();
+      let tariffFilter = {};
+      if (!req.user?.isSuperAdmin) {
+        const accessibleProfiles = await OcpiConnectionProfile.find(buildTenantVisibilityFilter(ownerId)).select("userId").lean();
+        const tariffOwners = [...new Set([ownerId, ...accessibleProfiles.map((p) => String(p.userId || "SUPER_ADMIN"))])];
+        tariffFilter = { userId: { $in: tariffOwners } };
+      }
+      const docs = await OcpiTariff.find(tariffFilter).sort({ last_updated: -1 }).lean();
       tariffs = docs.map((t) => ({
         ...toCleanOcpiTariff(t),
         price_summary: t.price_summary || formatPriceSummary(t),
@@ -2052,7 +2159,8 @@ router.get("/cpo/tokens", async (req, res) => {
   const ownerId = getReqUserId(req);
   let tokens = [];
   if (getConnectionStatus() === "CONNECTED") {
-    tokens = await OcpiToken.find({ userId: ownerId }).sort({ last_updated: -1 }).lean();
+    const tokenFilter = req.user?.isSuperAdmin ? {} : { userId: ownerId };
+    tokens = await OcpiToken.find(tokenFilter).sort({ last_updated: -1 }).lean();
   } else {
     tokens = Array.from(memoryTokens.values());
   }
@@ -2113,7 +2221,10 @@ router.get("/logs", async (req, res) => {
       const tenantConditions = [];
       if (!req.user?.isSuperAdmin) {
         const ownerId = getReqUserId(req);
-        const ownedProfiles = await OcpiConnectionProfile.find(buildTenantVisibilityFilter(ownerId)).select("_id").lean();
+        const ownedProfiles = await OcpiConnectionProfile.find(buildTenantVisibilityFilter(ownerId))
+          .select("_id remoteVersionsUrl remoteCredentialsUrl userId")
+          .lean();
+        await backfillUnlinkedHandshakeLogs(ownedProfiles);
         const ownedProfileIds = ownedProfiles.map((p) => p._id);
         tenantConditions.push({
           $or: [
@@ -2123,7 +2234,10 @@ router.get("/logs", async (req, res) => {
         });
       } else if (req.query.userId && String(req.query.userId).trim() !== "ALL") {
         const filterUid = String(req.query.userId).trim();
-        const userProfiles = await OcpiConnectionProfile.find(buildTenantVisibilityFilter(filterUid)).select("_id").lean();
+        const userProfiles = await OcpiConnectionProfile.find(buildTenantVisibilityFilter(filterUid))
+          .select("_id remoteVersionsUrl remoteCredentialsUrl userId")
+          .lean();
+        await backfillUnlinkedHandshakeLogs(userProfiles);
         const userProfileIds = userProfiles.map((p) => p._id);
         tenantConditions.push({
           $or: [
@@ -2141,6 +2255,12 @@ router.get("/logs", async (req, res) => {
           andConditions.push({ profileId: null });
           statsBaseConditions.push({ profileId: null });
         } else if (mongoose.Types.ObjectId.isValid(profileIdFilter)) {
+          if (req.user?.isSuperAdmin && (!req.query.userId || String(req.query.userId).trim() === "ALL")) {
+            const singleProf = await OcpiConnectionProfile.findById(profileIdFilter)
+              .select("_id remoteVersionsUrl remoteCredentialsUrl userId")
+              .lean();
+            if (singleProf) await backfillUnlinkedHandshakeLogs([singleProf]);
+          }
           const pidObj = new mongoose.Types.ObjectId(profileIdFilter);
           andConditions.push({ profileId: pidObj });
           statsBaseConditions.push({ profileId: pidObj });

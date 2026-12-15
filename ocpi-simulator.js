@@ -184,10 +184,10 @@ app.use((req, res, next) => {
       simulatorRole: simulator.role,
       module: detectModule(reqSnapshot.url),
       requestId,
-      correlationId,
+      correlationId: req.pendingHandshakeCorrelationId || correlationId,
       durationMs,
       profileId: req.connectionProfileId || state.activeProfileId || null,
-      userId: req.connectionProfile?.userId || null,
+      userId: req.connectionProfile?.userId || req.pendingHandshakeUserId || null,
       request: {
         method: reqSnapshot.method,
         url: reqSnapshot.url,

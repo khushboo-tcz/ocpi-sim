@@ -642,14 +642,20 @@ async function restoreStateFromDb(profileId = null) {
 // Authentication middleware for OCPI endpoints
 const pendingHandshakeTokens = new Map(); // token -> { role, expiresAt }
 
-function registerPendingHandshakeToken(token, role) {
+function registerPendingHandshakeToken(token, role, meta = {}) {
   if (!token) return;
   const now = Date.now();
   // Prune expired entries
   for (const [k, v] of pendingHandshakeTokens.entries()) {
     if (v.expiresAt < now) pendingHandshakeTokens.delete(k);
   }
-  pendingHandshakeTokens.set(token, { role: String(role || "EMSP").toUpperCase(), expiresAt: now + 5 * 60 * 1000 });
+  pendingHandshakeTokens.set(token, {
+    role: String(role || "EMSP").toUpperCase(),
+    correlationId: meta.correlationId || null,
+    userId: meta.userId || null,
+    startedAt: now,
+    expiresAt: now + 5 * 60 * 1000,
+  });
 }
 
 function getPendingHandshakeToken(candidates = []) {

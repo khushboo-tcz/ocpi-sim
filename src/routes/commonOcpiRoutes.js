@@ -13,6 +13,7 @@ const {
 } = require("../services/simulatorState");
 
 const crypto = require("node:crypto");
+const mongoose = require("mongoose");
 const { getConnectionStatus } = require("../db/connection");
 const OcpiConnectionProfile = require("../models/OcpiConnectionProfile");
 
@@ -132,6 +133,8 @@ const validateVersionAuth = async (req, res, next) => {
   const pendingEntry = getPendingHandshakeToken(candidates);
   if (pendingEntry) {
     req.pendingHandshakeRole = pendingEntry.role;
+    req.pendingHandshakeCorrelationId = pendingEntry.correlationId || null;
+    req.pendingHandshakeUserId = pendingEntry.userId || null;
     return next();
   }
 
@@ -316,6 +319,8 @@ router.post("/2.2.1/credentials", async (req, res) => {
         profile.lastHandshakeAt = new Date();
         await profile.save();
         lastSavedId = String(profile._id);
+        req.connectionProfile = profile;
+        req.connectionProfileId = profile._id;
       }
       if (lastSavedId) {
         state.activeProfileId = lastSavedId;

@@ -93,14 +93,24 @@ async function pushLocationsToEmsp({ userId = null, isSuperAdmin = false, profil
   // 3. Find locations to push from Location Builder inventory
   let locations = [];
   if (getConnectionStatus() === "CONNECTED") {
-    const filter = { ...ownerFilter };
+    const filterClauses = [];
+    if (effectiveFilterUserId) {
+      filterClauses.push({
+        $or: [
+          { userId: String(effectiveFilterUserId) },
+          { assignedUserIds: String(effectiveFilterUserId) },
+          { connectionProfileId: profile._id },
+        ],
+      });
+    }
     if (locationId) {
       if (mongoose.isValidObjectId(locationId)) {
-        filter.$or = [{ id: locationId }, { _id: locationId }];
+        filterClauses.push({ $or: [{ id: locationId }, { _id: locationId }] });
       } else {
-        filter.id = locationId;
+        filterClauses.push({ id: locationId });
       }
     }
+    const filter = filterClauses.length > 1 ? { $and: filterClauses } : (filterClauses[0] || {});
     locations = await OcpiLocation.find(filter).lean();
   } else {
     if (locationId) {
