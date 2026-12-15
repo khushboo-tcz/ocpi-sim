@@ -507,7 +507,7 @@ router.get("/status", async (req, res) => {
         return res.status(403).json({ status: "ERROR", error: "Forbidden: Connection profile not found or not owned by you." });
       }
     } else {
-      const q = { userId: ownerId };
+      const q = { ...buildTenantVisibilityFilter(ownerId) };
       if (req.query.role && ["EMSP", "CPO"].includes(String(req.query.role).toUpperCase())) {
         q.simulatorRole = String(req.query.role).toUpperCase();
       }
@@ -943,7 +943,7 @@ router.post("/api/emsp/tariffs/pull", async (req, res) => {
     return res.status(400).json({ error: "A valid connectionProfileId is required. Please select or connect a profile." });
   }
   try {
-    const result = await pullTariffsFromCpo(profileId);
+    const result = await pullTariffsFromCpo(profileId, getReqUserId(req));
     return res.json(result);
   } catch (err) {
     const msg = err.response?.data?.status_message || err.message || "Pull tariffs failed";
@@ -958,7 +958,7 @@ router.post("/emsp/tariffs/pull", async (req, res) => {
     return res.status(400).json({ error: "A valid connectionProfileId is required. Please select or connect a profile." });
   }
   try {
-    const result = await pullTariffsFromCpo(profileId);
+    const result = await pullTariffsFromCpo(profileId, getReqUserId(req));
     return res.json(result);
   } catch (err) {
     const msg = err.response?.data?.status_message || err.message || "Pull tariffs failed";
@@ -989,7 +989,7 @@ router.post("/api/emsp/locations/pull", async (req, res) => {
     return res.status(400).json({ error: "A valid connectionProfileId is required. Please select or connect a profile." });
   }
   try {
-    const result = await pullLocationsFromCpo(profileId);
+    const result = await pullLocationsFromCpo(profileId, getReqUserId(req));
     return res.json(result);
   } catch (err) {
     const msg = err.response?.data?.status_message || err.message || "Pull locations failed";
@@ -1004,7 +1004,7 @@ router.post("/emsp/locations/pull", async (req, res) => {
     return res.status(400).json({ error: "A valid connectionProfileId is required. Please select or connect a profile." });
   }
   try {
-    const result = await pullLocationsFromCpo(profileId);
+    const result = await pullLocationsFromCpo(profileId, getReqUserId(req));
     return res.json(result);
   } catch (err) {
     const msg = err.response?.data?.status_message || err.message || "Pull locations failed";
@@ -1067,6 +1067,7 @@ router.post("/emsp/commands/start", async (req, res) => {
       evseUid,
       connectorId,
       token,
+      userId: getReqUserId(req),
     });
     return res.json(result);
   } catch (err) {
@@ -1089,6 +1090,7 @@ router.post("/emsp/commands/stop", async (req, res) => {
     const result = await sendStopSessionCommand({
       profileId: targetProfileId,
       sessionId,
+      userId: getReqUserId(req),
     });
     return res.json(result);
   } catch (err) {
@@ -1330,11 +1332,20 @@ router.get("/cpo/locations", async (req, res) => {
     if (getConnectionStatus() === "CONNECTED") {
       const userMap = req.user?.isSuperAdmin ? await buildUserLookupMap() : new Map();
       const docs = await OcpiLocation.find(filter).sort({ updatedAt: -1 }).lean();
+      const profileIds = [...new Set(docs.map((d) => d.connectionProfileId).filter(Boolean).map(String))];
+      const profileNameMap = new Map();
+      if (profileIds.length) {
+        const profs = await OcpiConnectionProfile.find({ _id: { $in: profileIds } }).select("name").lean();
+        for (const p of profs) {
+          profileNameMap.set(String(p._id), p.name || null);
+        }
+      }
       locations = docs.map((doc) => {
         const uid = String(doc.userId || "SUPER_ADMIN");
         const ownerInfo = userMap.get(uid) || { username: uid, displayName: uid };
         const assignedIds = Array.isArray(doc.assignedUserIds) ? doc.assignedUserIds.map(String) : [];
         const assignedUsernames = assignedIds.map((id) => (userMap.get(id)?.username || id));
+        const cpId = doc.connectionProfileId ? String(doc.connectionProfileId) : null;
         return {
           ...toCleanOcpiLocation(doc),
           userId: uid,
@@ -1342,7 +1353,8 @@ router.get("/cpo/locations", async (req, res) => {
           assignedUsernames,
           ownerUsername: ownerInfo.username,
           ownerDisplayName: ownerInfo.displayName,
-          connectionProfileId: doc.connectionProfileId ? String(doc.connectionProfileId) : null,
+          connectionProfileId: cpId,
+          connectionProfileName: cpId ? (profileNameMap.get(cpId) || null) : null,
           mongoId: doc._id.toString(),
           createdAt: doc.createdAt,
           updatedAt: doc.updatedAt,
@@ -1368,7 +1380,10 @@ router.get("/cpo/locations/:id", async (req, res) => {
     const { id } = req.params;
     let location = null;
     if (getConnectionStatus() === "CONNECTED") {
-      const doc = await OcpiLocation.findOne({ userId: ownerId, id }).lean();
+      const locFilter = req.user?.isSuperAdmin
+        ? { id }
+        : { id, ...buildTenantVisibilityFilter(ownerId) };
+      const doc = await OcpiLocation.findOne(locFilter).lean();
       if (doc) {
         location = {
           ...toCleanOcpiLocation(doc),
@@ -1550,7 +1565,19 @@ router.put(["/cpo/locations/:id", "/api/cpo/locations/:id"], async (req, res) =>
     }
 
     if (getConnectionStatus() === "CONNECTED") {
-      await OcpiLocation.findOneAndUpdate({ userId: ownerId, id }, payload, { upsert: true, new: true, runValidators: true });
+      const locFilter = req.user?.isSuperAdmin
+        ? { id }
+        : { id, ...buildTenantVisibilityFilter(ownerId) };
+      const existingLoc = await OcpiLocation.findOne(locFilter).lean();
+      if (existingLoc) {
+        payload.userId = existingLoc.userId || ownerId;
+        if (existingLoc.assignedUserIds && !payload.assignedUserIds) {
+          payload.assignedUserIds = existingLoc.assignedUserIds;
+        }
+        await OcpiLocation.findByIdAndUpdate(existingLoc._id, payload, { new: true, runValidators: true });
+      } else {
+        await OcpiLocation.findOneAndUpdate({ userId: ownerId, id }, payload, { upsert: true, new: true, runValidators: true });
+      }
     }
     memoryLocations.set(id, JSON.parse(JSON.stringify(payload)));
 
@@ -1630,9 +1657,10 @@ router.delete(["/cpo/locations/:id", "/api/cpo/locations/:id", "/cpo/locations",
       return res.status(400).json({ error: "Location ID is required." });
     }
     if (getConnectionStatus() === "CONNECTED") {
-      await OcpiLocation.deleteOne({ userId: ownerId, id });
+      const delBase = req.user?.isSuperAdmin ? {} : { userId: ownerId };
+      await OcpiLocation.deleteOne({ ...delBase, id });
       if (/^[0-9a-fA-F]{24}$/.test(id)) {
-        await OcpiLocation.deleteOne({ userId: ownerId, _id: id });
+        await OcpiLocation.deleteOne({ ...delBase, _id: id });
       }
     }
     memoryLocations.delete(id);
@@ -1659,6 +1687,7 @@ router.post(["/cpo/locations/push", "/api/cpo/locations/push"], async (req, res)
     }
     const result = await pushLocationsToEmsp({
       userId: ownerId,
+      isSuperAdmin: Boolean(req.user?.isSuperAdmin),
       profileId: targetPid,
       locationId: locationId || req.query?.locationId || null,
     });
@@ -1690,6 +1719,7 @@ router.post(["/cpo/locations/:id/push", "/api/cpo/locations/:id/push"], async (r
     }
     const result = await pushLocationsToEmsp({
       userId: ownerId,
+      isSuperAdmin: Boolean(req.user?.isSuperAdmin),
       profileId: targetPid,
       locationId: id,
     });
@@ -1881,7 +1911,16 @@ router.get("/cpo/sessions", async (req, res) => {
   let sessions = [];
   if (getConnectionStatus() === "CONNECTED") {
     const clauses = [];
-    if (!req.user?.isSuperAdmin) clauses.push({ userId: ownerId });
+    if (!req.user?.isSuperAdmin) {
+      const accessibleProfiles = await OcpiConnectionProfile.find(buildTenantVisibilityFilter(ownerId)).select("_id").lean();
+      const accessibleProfileIds = accessibleProfiles.map((p) => p._id);
+      clauses.push({
+        $or: [
+          { userId: ownerId },
+          ...(accessibleProfileIds.length ? [{ connectionProfileId: { $in: accessibleProfileIds } }] : []),
+        ],
+      });
+    }
     if (req.query.profileId && req.query.profileId !== "ALL" && mongoose.isValidObjectId(req.query.profileId)) {
       const profFilter = await buildCpoProfileSessionFilter(req.query.profileId);
       if (profFilter) clauses.push(profFilter);
@@ -1965,7 +2004,16 @@ router.get("/cpo/cdrs", async (req, res) => {
   let cdrs = [];
   if (getConnectionStatus() === "CONNECTED") {
     const clauses = [];
-    if (!req.user?.isSuperAdmin) clauses.push({ userId: ownerId });
+    if (!req.user?.isSuperAdmin) {
+      const accessibleProfiles = await OcpiConnectionProfile.find(buildTenantVisibilityFilter(ownerId)).select("_id").lean();
+      const accessibleProfileIds = accessibleProfiles.map((p) => p._id);
+      clauses.push({
+        $or: [
+          { userId: ownerId },
+          ...(accessibleProfileIds.length ? [{ connectionProfileId: { $in: accessibleProfileIds } }] : []),
+        ],
+      });
+    }
     if (req.query.profileId && req.query.profileId !== "ALL" && mongoose.isValidObjectId(req.query.profileId)) {
       const profFilter = await buildCpoProfileSessionFilter(req.query.profileId);
       if (profFilter) clauses.push(profFilter);
@@ -2065,7 +2113,7 @@ router.get("/logs", async (req, res) => {
       const tenantConditions = [];
       if (!req.user?.isSuperAdmin) {
         const ownerId = getReqUserId(req);
-        const ownedProfiles = await OcpiConnectionProfile.find({ userId: ownerId }).select("_id").lean();
+        const ownedProfiles = await OcpiConnectionProfile.find(buildTenantVisibilityFilter(ownerId)).select("_id").lean();
         const ownedProfileIds = ownedProfiles.map((p) => p._id);
         tenantConditions.push({
           $or: [
@@ -2075,7 +2123,7 @@ router.get("/logs", async (req, res) => {
         });
       } else if (req.query.userId && String(req.query.userId).trim() !== "ALL") {
         const filterUid = String(req.query.userId).trim();
-        const userProfiles = await OcpiConnectionProfile.find({ userId: filterUid }).select("_id").lean();
+        const userProfiles = await OcpiConnectionProfile.find(buildTenantVisibilityFilter(filterUid)).select("_id").lean();
         const userProfileIds = userProfiles.map((p) => p._id);
         tenantConditions.push({
           $or: [

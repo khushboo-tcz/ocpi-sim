@@ -1742,7 +1742,16 @@
           select.innerHTML = optionsHtml;
         }
         if (builderSelect) {
+          const prevVal = builderSelect.value;
           builderSelect.innerHTML = `<option value="">All CPO Connections (Global)</option>` + optionsHtml;
+          if (prevVal && cpoConnections.some(c => c.id === prevVal)) {
+            builderSelect.value = prevVal;
+          } else if (!isEditing && cpoConnections.length === 1) {
+            builderSelect.value = cpoConnections[0].id;
+          }
+        }
+        if (locationsData.length) {
+          renderLocationsTable();
         }
       } catch (err) {
         if (select) select.innerHTML = `<option value="">Error loading CPO connections</option>`;
@@ -2121,8 +2130,9 @@
         const connCount = loc.connectorsCount || (loc.evses ? loc.evses.reduce((a, e) => a + (e.connectors?.length || 0), 0) : 0);
 
         const assignedConn = cpoConnections.find(c => c.id === loc.connectionProfileId);
-        const connBadge = assignedConn
-          ? `<span class="badge info" style="font-size: 10px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(assignedConn.name)}">${escapeHtml(assignedConn.name)}</span>`
+        const resolvedConnName = assignedConn?.name || loc.connectionProfileName || null;
+        const connBadge = resolvedConnName
+          ? `<span class="badge info" style="font-size: 10px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(resolvedConnName)}">${escapeHtml(resolvedConnName)}</span>`
           : `<span class="badge neutral" style="font-size: 10px;" title="Available to all connected CPO handshakes">Global / All</span>`;
 
         return `
@@ -2205,7 +2215,7 @@
       document.getElementById("locOperator").value = "OCPI Test Simulator";
       document.getElementById("loc247").checked = true;
       if (document.getElementById("locConnectionProfile")) {
-        document.getElementById("locConnectionProfile").value = "";
+        document.getElementById("locConnectionProfile").value = cpoConnections.length === 1 ? cpoConnections[0].id : "";
       }
 
       initDefaultEvse();

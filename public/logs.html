@@ -1739,7 +1739,7 @@
           const name = p.partnerName || p.name || 'Partner';
           const partnerCode = [p.partnerCountryCode || p.countryCode, p.partnerPartyId || p.partyId].filter(Boolean).join('/');
           const simCode = [p.simulatorCountryCode, p.simulatorPartyId].filter(Boolean).join('/');
-          const role = p.role || '';
+          const role = p.simulatorRole || p.role || '';
           const label = `${name}${partnerCode ? ' (' + partnerCode + ')' : ''}${simCode ? ' · Sim: ' + simCode : ''}${role ? ' [' + role + ']' : ''}`;
           profileLabelMap.set(String(pid), label);
           const opt = document.createElement('option');

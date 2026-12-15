@@ -500,7 +500,7 @@ async function performEmspHandshake({
  * Pull Tariffs from discovered CPO Tariffs endpoint for given profileId.
  * Stores / updates tariffs in ocpiEmspTariffs scoped by connectionProfileId.
  */
-async function pullTariffsFromCpo(profileId) {
+async function pullTariffsFromCpo(profileId, userId = null) {
   if (!profileId) throw new Error("profileId is required to pull tariffs.");
   if (isDeletionInProgress(profileId)) {
     throw new Error("Operation blocked: Connection profile deletion is in progress.");
@@ -534,6 +534,8 @@ async function pullTariffsFromCpo(profileId) {
       "X-Limit": "100",
     },
     timeout: 20000,
+    profileId: profile._id,
+    userId: userId || profile.userId || null,
   });
 
   const data = unwrapOcpiResponse(result);
@@ -598,7 +600,7 @@ async function pullTariffsFromCpo(profileId) {
  * Pull Locations from discovered CPO Locations endpoint for given profileId.
  * Stores / updates locations with nested EVSEs & Connectors in ocpiEmspLocations.
  */
-async function pullLocationsFromCpo(profileId) {
+async function pullLocationsFromCpo(profileId, userId = null) {
   if (!profileId) throw new Error("profileId is required to pull locations.");
   if (isDeletionInProgress(profileId)) {
     throw new Error("Operation blocked: Connection profile deletion is in progress.");
@@ -632,6 +634,8 @@ async function pullLocationsFromCpo(profileId) {
       "X-Limit": "100",
     },
     timeout: 20000,
+    profileId: profile._id,
+    userId: userId || profile.userId || null,
   });
 
   const data = unwrapOcpiResponse(result);
@@ -718,6 +722,7 @@ async function sendStartSessionCommand({
   evseUid,
   connectorId,
   token,
+  userId = null,
 }) {
   if (!profileId) throw new Error("profileId is required.");
   if (isDeletionInProgress(profileId)) {
@@ -801,6 +806,8 @@ async function sendStartSessionCommand({
     {
       headers: requestHeaders(profile.remoteToken, correlationId),
       timeout: 15000,
+      profileId: profile._id,
+      userId: userId || profile.userId || null,
     },
     payload
   );
@@ -818,7 +825,7 @@ async function sendStartSessionCommand({
 /**
  * Send STOP_SESSION command to CPO Commands RECEIVER endpoint.
  */
-async function sendStopSessionCommand({ profileId, sessionId }) {
+async function sendStopSessionCommand({ profileId, sessionId, userId = null }) {
   if (!profileId) throw new Error("profileId is required.");
   if (isDeletionInProgress(profileId)) {
     throw new Error("Operation blocked: Connection profile deletion is in progress.");
@@ -867,6 +874,8 @@ async function sendStopSessionCommand({ profileId, sessionId }) {
     {
       headers: requestHeaders(profile.remoteToken, correlationId),
       timeout: 15000,
+      profileId: profile._id,
+      userId: userId || profile.userId || null,
     },
     payload
   );

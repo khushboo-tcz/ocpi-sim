@@ -54,6 +54,41 @@ function applyHandshakePartyIdentity(obj, req) {
   return obj;
 }
 
+function buildProfileTenantFilter(req, { includeProfileScope = false } = {}) {
+  const allowedUserIds = new Set();
+  if (req.tenantUserId) allowedUserIds.add(String(req.tenantUserId));
+  if (req.connectionProfile) {
+    if (req.connectionProfile.userId) allowedUserIds.add(String(req.connectionProfile.userId));
+    if (Array.isArray(req.connectionProfile.assignedUserIds)) {
+      for (const uid of req.connectionProfile.assignedUserIds) {
+        if (uid) allowedUserIds.add(String(uid));
+      }
+    }
+  }
+  const userIds = [...allowedUserIds];
+  if (!userIds.length) return {};
+
+  const tenantOr = [{ userId: { $in: userIds } }];
+  if (includeProfileScope) {
+    tenantOr.push({ assignedUserIds: { $in: userIds } });
+    if (req.connectionProfileId) {
+      return {
+        $and: [
+          { $or: tenantOr },
+          {
+            $or: [
+              { connectionProfileId: req.connectionProfileId },
+              { connectionProfileId: null },
+              { connectionProfileId: { $exists: false } },
+            ],
+          },
+        ],
+      };
+    }
+  }
+  return tenantOr.length > 1 ? { $or: tenantOr } : tenantOr[0];
+}
+
 /* -------------------------------------------------------------------------- */
 /* LOCATIONS MODULE (CPO SENDER)                                              */
 /* -------------------------------------------------------------------------- */
@@ -65,10 +100,7 @@ const cpoLocationsHandler = async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
     const { date_from, date_to } = req.query;
 
-    let filter = {};
-    if (req.tenantUserId) {
-      filter.userId = req.tenantUserId;
-    }
+    const filter = buildProfileTenantFilter(req, { includeProfileScope: true });
     if (date_from || date_to) {
       filter.last_updated = {};
       if (date_from) filter.last_updated.$gte = date_from;
@@ -198,10 +230,7 @@ router.get("/tariffs", validateOcpiAuth, async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
     const { date_from, date_to } = req.query;
 
-    let filter = {};
-    if (req.tenantUserId) {
-      filter.userId = req.tenantUserId;
-    }
+    const filter = buildProfileTenantFilter(req);
     if (date_from || date_to) {
       filter.last_updated = {};
       if (date_from) filter.last_updated.$gte = date_from;
@@ -299,10 +328,7 @@ router.get("/sessions", validateOcpiAuth, async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
     const { date_from, date_to } = req.query;
 
-    let filter = {};
-    if (req.tenantUserId) {
-      filter.userId = req.tenantUserId;
-    }
+    const filter = buildProfileTenantFilter(req);
     if (date_from || date_to) {
       filter.last_updated = {};
       if (date_from) filter.last_updated.$gte = date_from;
@@ -387,10 +413,7 @@ router.get("/cdrs", validateOcpiAuth, async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
     const { date_from, date_to } = req.query;
 
-    let filter = {};
-    if (req.tenantUserId) {
-      filter.userId = req.tenantUserId;
-    }
+    const filter = buildProfileTenantFilter(req);
     if (date_from || date_to) {
       filter.last_updated = {};
       if (date_from) filter.last_updated.$gte = date_from;
