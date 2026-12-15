@@ -917,6 +917,9 @@ router.delete("/connections/:id", async (req, res) => {
     if (!owned) {
       return res.status(403).json({ error: "Forbidden: Connection profile not found or not owned by you." });
     }
+    if (!req.user?.isSuperAdmin && String(owned.userId || "SUPER_ADMIN") !== getReqUserId(req)) {
+      return res.status(403).json({ error: "Forbidden: You cannot delete a handshake assigned to you by an administrator." });
+    }
     const result = await deleteEmspHandshake(id);
     return res.json(result);
   } catch (err) {
@@ -929,9 +932,16 @@ router.delete("/connections/:id", async (req, res) => {
 router.delete("/emsp/handshake/:connectionProfileId", async (req, res) => {
   const { connectionProfileId } = req.params;
   try {
+    const actionCheck = await consumeUserAction(req, "canDeleteHandshake", "delete handshakes");
+    if (!actionCheck.allowed) {
+      return res.status(actionCheck.status || 403).json({ error: actionCheck.error });
+    }
     const owned = await assertProfileOwned(req, connectionProfileId);
     if (!owned) {
       return res.status(403).json({ error: "Forbidden: Connection profile not found or not owned by you." });
+    }
+    if (!req.user?.isSuperAdmin && String(owned.userId || "SUPER_ADMIN") !== getReqUserId(req)) {
+      return res.status(403).json({ error: "Forbidden: You cannot delete a handshake assigned to you by an administrator." });
     }
     const result = await deleteEmspHandshake(connectionProfileId);
     return res.json(result);

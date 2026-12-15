@@ -1473,11 +1473,21 @@
     let connectionsCache = [];
     let adminUsersList = [];
     let isCurrentUserSuperAdmin = false;
+    let currentUserId = null;
+    let currentUserCanDeleteHandshake = false;
+
+    function canUserDeleteHandshake(c) {
+      if (isCurrentUserSuperAdmin) return true;
+      if (!currentUserCanDeleteHandshake) return false;
+      return Boolean(currentUserId && c && String(c.userId || "") === String(currentUserId));
+    }
 
     document.addEventListener("sim-user-ready", async (e) => {
       const user = e.detail;
       if (!user) return;
       isCurrentUserSuperAdmin = Boolean(user.isSuperAdmin);
+      currentUserId = user.id ? String(user.id) : null;
+      currentUserCanDeleteHandshake = Boolean(user.isSuperAdmin || user.permissions?.canDeleteHandshake === true);
 
       // Hide handshake creation controls if user is not allowed to create handshakes
       if (!user.isSuperAdmin && user.permissions && user.permissions.canCreateHandshake === false) {
@@ -1509,13 +1519,14 @@
                 adminUsersList.map(u => `<option value="${escapeHtml(u.id)}">@${escapeHtml(u.username)} — ${escapeHtml(u.displayName)}</option>`).join("");
               formWrap.style.display = "block";
             }
-            loadConnections();
           }
         } catch (_) {}
       }
+      loadConnections();
     });
 
     function openAssignHandshakeModal(profileId) {
+      if (!isCurrentUserSuperAdmin) return;
       const c = connectionsCache.find(x => String(x.id) === String(profileId));
       if (!c) return;
       document.getElementById("assignHandshakeProfileId").value = profileId;
@@ -1710,10 +1721,18 @@
       openBtn.textContent = `Open ${targetDashboard} →`;
 
       const delBtn = document.getElementById("detailModalDeleteBtn");
-      delBtn.onclick = () => {
-        closeHandshakeDetailModal();
-        promptDeleteHandshake(c.id, c.name || c.partnerName || "Handshake Connection");
-      };
+      if (delBtn) {
+        if (canUserDeleteHandshake(c)) {
+          delBtn.style.display = "";
+          delBtn.onclick = () => {
+            closeHandshakeDetailModal();
+            promptDeleteHandshake(c.id, c.name || c.partnerName || "Handshake Connection");
+          };
+        } else {
+          delBtn.style.display = "none";
+          delBtn.onclick = null;
+        }
+      }
 
       document.getElementById("handshakeDetailModal").style.display = "flex";
     }
@@ -1812,10 +1831,11 @@
                       <button class="card-menu-item" onclick="openAssignHandshakeModal('${c.id}')">
                         👥 Share / Assign Users
                       </button>` : ""}
+                      ${canUserDeleteHandshake(c) ? `
                       <button class="card-menu-item danger" onclick="promptDeleteHandshake('${c.id}', '${escapeJs(c.name || c.partnerName || "Handshake Connection")}')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
                         Delete Handshake
-                      </button>
+                      </button>` : ""}
                     </div>
                   </div>
                 </div>

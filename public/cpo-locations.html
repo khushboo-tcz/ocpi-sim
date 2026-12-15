@@ -1970,11 +1970,21 @@
 
     let locAdminUsers = [];
     let locIsSuperAdmin = false;
+    let locCurrentUserId = null;
+    let locCanDeleteLocation = false;
+
+    function canUserDeleteLocation(loc) {
+      if (locIsSuperAdmin) return true;
+      if (!locCanDeleteLocation) return false;
+      return Boolean(locCurrentUserId && loc && String(loc.userId || "") === String(locCurrentUserId));
+    }
 
     document.addEventListener("sim-user-ready", async (e) => {
       const user = e.detail;
       if (!user) return;
       locIsSuperAdmin = Boolean(user.isSuperAdmin);
+      locCurrentUserId = user.id ? String(user.id) : null;
+      locCanDeleteLocation = Boolean(user.isSuperAdmin || user.permissions?.canDeleteLocation === true);
 
       if (!user.isSuperAdmin && user.permissions && user.permissions.canCreateLocation === false) {
         const btnTop = document.getElementById("btnCreateLocationTop");
@@ -1998,6 +2008,8 @@
             fetchLocationsList();
           }
         } catch (_) { }
+      } else if (locationsData.length) {
+        renderLocationsTable();
       }
     });
 
@@ -2158,7 +2170,7 @@
             <button class="secondary btn-sm" onclick="editLocation('${loc.id}')">Edit</button>
             <button class="btn btn-sm" style="background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; font-weight: 650;" onclick="pushSingleLocationToEmsp('${loc.id}')" title="Push this location directly to selected eMSP via PUT">Push 🚀</button>
             <button class="outline btn-sm" onclick="duplicateLocation('${loc.id}')">Duplicate</button>
-            <button class="danger btn-sm" onclick="promptDelete('${loc.id}', '${escapeHtml(loc.name)}')">Delete</button>
+            ${canUserDeleteLocation(loc) ? `<button class="danger btn-sm" onclick="promptDelete('${loc.id}', '${escapeHtml(loc.name)}')">Delete</button>` : ""}
           </td>
         </tr>
       `;
