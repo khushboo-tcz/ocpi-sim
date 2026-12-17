@@ -84,6 +84,24 @@
       sidebarNav.appendChild(link);
     }
 
+    if (sidebarNav && user.isSuperAdmin && !sidebarNav.querySelector('a[href="/assignments"]')) {
+      const assignLink = document.createElement("a");
+      assignLink.href = "/assignments";
+      assignLink.className = "nav-item" + (window.location.pathname === "/assignments" || window.location.pathname === "/assignments.html" ? " active" : "");
+      assignLink.innerHTML =
+        `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+        `<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>` +
+        `<rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>` +
+        `<path d="M9 14l2 2 4-4"></path></svg>` +
+        `<span>User Assignments</span>`;
+      const usersNav = sidebarNav.querySelector('a[href="/users"]');
+      if (usersNav && usersNav.parentNode) {
+        usersNav.insertAdjacentElement("afterend", assignLink);
+      } else {
+        sidebarNav.appendChild(assignLink);
+      }
+    }
+
     if (sidebarNav && user.isSuperAdmin && !sidebarNav.querySelector('a[href="/activity"]')) {
       const actLink = document.createElement("a");
       actLink.href = "/activity";
@@ -92,9 +110,9 @@
         `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
         `<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>` +
         `<span>User Activity</span>`;
-      const usersNav = sidebarNav.querySelector('a[href="/users"]');
-      if (usersNav && usersNav.parentNode) {
-        usersNav.insertAdjacentElement("afterend", actLink);
+      const anchorNav = sidebarNav.querySelector('a[href="/assignments"]') || sidebarNav.querySelector('a[href="/users"]');
+      if (anchorNav && anchorNav.parentNode) {
+        anchorNav.insertAdjacentElement("afterend", actLink);
       } else {
         sidebarNav.appendChild(actLink);
       }

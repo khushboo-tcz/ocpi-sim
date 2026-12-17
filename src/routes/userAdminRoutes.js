@@ -15,7 +15,7 @@ const OcpiEmspSession = require("../models/OcpiEmspSession");
 const OcpiEmspCdr = require("../models/OcpiEmspCdr");
 const OcpiApiLog = require("../models/OcpiApiLog");
 const { getConnectionStatus } = require("../db/connection");
-const { AUTH_CREDENTIALS, ALL_PAGES, hashPassword } = require("../services/authService");
+const { AUTH_CREDENTIALS, SUPER_ADMIN_ID, ALL_PAGES, hashPassword } = require("../services/authService");
 
 // Enforce Super Admin on all routes in this router
 router.use((req, res, next) => {
@@ -147,6 +147,161 @@ router.get("/", async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ success: false, error: "Failed to list users: " + err.message });
+  }
+});
+
+/**
+ * GET /api/admin/users/assignments
+ * Detailed per-user view of created & assigned handshakes and created & assigned CPO locations.
+ */
+router.get("/assignments", async (req, res) => {
+  try {
+    const [dbUsers, allProfiles, allLocations] = await Promise.all([
+      User.find({}).sort({ username: 1 }).lean(),
+      OcpiConnectionProfile.find({})
+        .select("userId assignedUserIds name simulatorRole simulatorCountryCode simulatorPartyId connectionMode remoteVersionsUrl partnerRoles status lastHandshakeAt createdAt")
+        .sort({ createdAt: -1 })
+        .lean(),
+      OcpiLocation.find({})
+        .select("userId assignedUserIds country_code party_id id name city country address evses publish last_updated createdAt")
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
+
+    const userLookup = new Map([
+      [SUPER_ADMIN_ID, { username: AUTH_CREDENTIALS.username, displayName: "Super Admin" }],
+      ...dbUsers.map((u) => [String(u._id), { username: u.username, displayName: u.displayName || u.username }]),
+    ]);
+
+    const getOwnerLabel = (uid) => {
+      const key = String(uid || SUPER_ADMIN_ID);
+      const found = userLookup.get(key);
+      return found ? `${found.displayName} (@${found.username})` : key;
+    };
+
+    const formatHandshake = (p, relation) => {
+      const firstPartner = Array.isArray(p.partnerRoles) && p.partnerRoles.length ? p.partnerRoles[0] : null;
+      return {
+        id: String(p._id),
+        name: p.name || firstPartner?.business_details?.name || "Unnamed Partner",
+        simulatorRole: p.simulatorRole || "EMSP",
+        simulatorIdentity: `${p.simulatorCountryCode || "IN"}-${p.simulatorPartyId || "CZS"}`,
+        partnerIdentity: firstPartner ? `${firstPartner.country_code}-${firstPartner.party_id}` : "",
+        connectionMode: p.connectionMode || "HANDSHAKE",
+        remoteVersionsUrl: p.remoteVersionsUrl || "",
+        status: p.status || "DISCONNECTED",
+        lastHandshakeAt: p.lastHandshakeAt || null,
+        createdAt: p.createdAt || null,
+        ownerId: String(p.userId || SUPER_ADMIN_ID),
+        ownerLabel: getOwnerLabel(p.userId),
+        relation,
+      };
+    };
+
+    const formatLocation = (loc, relation) => ({
+      id: String(loc._id),
+      locationId: loc.id,
+      name: loc.name || loc.id,
+      identity: `${loc.country_code}-${loc.party_id}`,
+      city: loc.city || "",
+      country: loc.country || "",
+      address: loc.address || "",
+      evseCount: Array.isArray(loc.evses) ? loc.evses.length : 0,
+      publish: loc.publish !== false,
+      lastUpdated: loc.last_updated || loc.createdAt || null,
+      ownerId: String(loc.userId || SUPER_ADMIN_ID),
+      ownerLabel: getOwnerLabel(loc.userId),
+      relation,
+    });
+
+    const allUsers = [
+      {
+        id: SUPER_ADMIN_ID,
+        username: AUTH_CREDENTIALS.username,
+        displayName: "Super Admin",
+        role: "SUPER_ADMIN",
+        isActive: true,
+        limits: { maxHandshakes: null, maxCpoLocations: null },
+      },
+      ...dbUsers.map((u) => ({
+        id: String(u._id),
+        username: u.username,
+        displayName: u.displayName || u.username,
+        role: u.role || "USER",
+        isActive: Boolean(u.isActive),
+        limits: {
+          maxHandshakes: u.limits?.maxHandshakes ?? 2,
+          maxCpoLocations: u.limits?.maxCpoLocations ?? 5,
+        },
+      })),
+    ];
+
+    let totalAssignedHandshakeLinks = 0;
+    let totalAssignedLocationLinks = 0;
+
+    const userViews = allUsers.map((u) => {
+      const uid = u.id;
+      const createdHandshakes = [];
+      const assignedHandshakes = [];
+
+      for (const p of allProfiles) {
+        const ownerId = String(p.userId || SUPER_ADMIN_ID);
+        const assignedIds = Array.isArray(p.assignedUserIds) ? p.assignedUserIds.map(String) : [];
+        if (ownerId === uid) {
+          createdHandshakes.push(formatHandshake(p, "CREATED"));
+        } else if (assignedIds.includes(uid)) {
+          assignedHandshakes.push(formatHandshake(p, "ASSIGNED"));
+          totalAssignedHandshakeLinks += 1;
+        }
+      }
+
+      const createdLocations = [];
+      const assignedLocations = [];
+
+      for (const loc of allLocations) {
+        const ownerId = String(loc.userId || SUPER_ADMIN_ID);
+        const assignedIds = Array.isArray(loc.assignedUserIds) ? loc.assignedUserIds.map(String) : [];
+        if (ownerId === uid) {
+          createdLocations.push(formatLocation(loc, "CREATED"));
+        } else if (assignedIds.includes(uid)) {
+          assignedLocations.push(formatLocation(loc, "ASSIGNED"));
+          totalAssignedLocationLinks += 1;
+        }
+      }
+
+      return {
+        ...u,
+        counts: {
+          createdHandshakes: createdHandshakes.length,
+          assignedHandshakes: assignedHandshakes.length,
+          totalHandshakes: createdHandshakes.length + assignedHandshakes.length,
+          createdLocations: createdLocations.length,
+          assignedLocations: assignedLocations.length,
+          totalLocations: createdLocations.length + assignedLocations.length,
+        },
+        createdHandshakes,
+        assignedHandshakes,
+        createdLocations,
+        assignedLocations,
+      };
+    });
+
+    return res.json({
+      success: true,
+      totals: {
+        users: dbUsers.length,
+        handshakes: allProfiles.length,
+        locations: allLocations.length,
+        assignedHandshakeLinks: totalAssignedHandshakeLinks,
+        assignedLocationLinks: totalAssignedLocationLinks,
+      },
+      users: userViews,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: "Failed to load user assignments: " + err.message,
+    });
   }
 });
 

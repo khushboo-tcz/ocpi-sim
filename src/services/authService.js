@@ -335,7 +335,7 @@ function clearSessionCookie(res) {
  */
 function getRequiredPageForPath(pathname) {
   const p = String(pathname || "").toLowerCase();
-  if (p === "/users" || p === "/users.html" || p === "/activity" || p === "/activity.html") return "SUPER_ADMIN_ONLY";
+  if (p === "/users" || p === "/users.html" || p === "/activity" || p === "/activity.html" || p === "/assignments" || p === "/assignments.html") return "SUPER_ADMIN_ONLY";
   if (p === "/" || p === "/index.html") return "handshakes";
   if (p === "/cpo" || p === "/cpo.html") return "cpo";
   if (p === "/cpo-locations" || p === "/cpo-locations.html" || p === "/location-builder") return "cpo-locations";

@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User Assignments · ChargeRoam</title>
+  <link rel="icon" type="image/png" href="/assets/chargezone-icon.png">
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --ok: #16a34a;
+      --ok-bg: #dcfce7;
+      --bad: #dc2626;
+      --bad-bg: #fee2e2;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --info: #1d4ed8;
+      --info-bg: #dbeafe;
+      --purple: #7c3aed;
+      --purple-bg: #ede9fe;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    .app-layout { display: flex; min-height: 100vh; }
+    .app-sidebar { width: 250px; background: #0f172a; color: #e2e8f0; position: fixed; top: 0; left: 0; bottom: 0; display: flex; flex-direction: column; z-index: 100; border-right: 1px solid #1e293b; overflow-y: auto; }
+    .sidebar-brand { padding: 20px 18px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #1e293b; background: #0b1120; }
+    .sidebar-brand .brand-icon { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .sidebar-brand .brand-text h2 { margin: 0; font-size: 15px; font-weight: 700; color: #fff; letter-spacing: -0.01em; line-height: 1.2; }
+    .sidebar-brand .brand-text span { font-size: 11px; color: #38bdf8; font-weight: 550; letter-spacing: 0.02em; }
+    .sidebar-nav { flex: 1; padding: 16px 12px; display: flex; flex-direction: column; gap: 3px; }
+    .nav-group-title { font-size: 10.5px; font-weight: 700; color: #64748b; letter-spacing: 0.06em; padding: 14px 10px 5px; text-transform: uppercase; }
+    .nav-group-title:first-child { padding-top: 2px; }
+    .nav-item { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 8px; color: #94a3b8; text-decoration: none; font-size: 13.5px; font-weight: 550; transition: all 0.15s ease; border: 1px solid transparent; }
+    .nav-item svg { stroke: #94a3b8; flex-shrink: 0; transition: stroke 0.15s ease; }
+    .nav-item:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+    .nav-item:hover svg { stroke: #fff; }
+    .nav-item.active { background: #2563eb; color: #fff; border-color: #3b82f6; font-weight: 600; box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35); }
+    .nav-item.active svg { stroke: #fff; }
+    .nav-item-external { color: #7dd3fc; }
+    .nav-item-external svg { stroke: #38bdf8; }
+    .sidebar-footer { padding: 14px 12px; border-top: 1px solid #1e293b; background: #0b1120; display: flex; flex-direction: column; gap: 10px; }
+    .sidebar-user { display: flex; align-items: center; gap: 9px; padding: 7px 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; }
+    .sidebar-user .status-indicator { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981; flex-shrink: 0; }
+    .sidebar-user .username { font-size: 12.5px; font-weight: 600; color: #f1f5f9; line-height: 1.2; }
+    .sidebar-user .user-role { font-size: 10.5px; color: #64748b; }
+    .sidebar-logout-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 7px; background: rgba(239, 68, 68, 0.12); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.25); padding: 8px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .sidebar-logout-btn:hover { background: rgba(239, 68, 68, 0.22); color: #fff; }
+
+    .app-main { flex: 1; margin-left: 250px; display: flex; flex-direction: column; min-width: 0; }
+    .top-header { background: #fff; border-bottom: 1px solid var(--border); padding: 16px 28px; display: flex; justify-content: space-between; align-items: center; gap: 16px; position: sticky; top: 0; z-index: 50; }
+    .top-header h1 { margin: 0; font-size: 20px; font-weight: 750; }
+    .top-header p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    main { max-width: 1320px; width: 100%; margin: 24px auto; padding: 0 24px 48px; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+    @media (max-width: 980px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+    .stat-label { font-size: 11.5px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: 0.03em; }
+    .stat-value { font-size: 26px; font-weight: 800; margin-top: 4px; color: var(--text); }
+    .stat-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+
+    .toolbar { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+    .toolbar-left { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: 1; }
+    .toolbar input, .toolbar select { padding: 8px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; background: #fff; outline: none; }
+    .toolbar input { min-width: 240px; flex: 1; max-width: 360px; }
+    .toolbar input:focus, .toolbar select:focus { border-color: var(--primary); }
+
+    .btn-outline { background: #fff; color: #334155; border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+    .btn-outline:hover { background: #f8fafc; }
+
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.bad { background: var(--bad-bg); color: var(--bad); }
+    .badge.info { background: var(--info-bg); color: var(--info); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .badge.purple { background: var(--purple-bg); color: var(--purple); }
+    .badge.neutral { background: #e2e8f0; color: #334155; }
+
+    .user-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 14px; overflow: hidden; box-shadow: 0 2px 6px rgba(15,23,42,0.03); }
+    .user-card-header { padding: 15px 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; flex-wrap: wrap; background: #fff; transition: background 0.12s; }
+    .user-card-header:hover { background: #f8fafc; }
+    .user-ident { display: flex; flex-direction: column; gap: 3px; min-width: 210px; }
+    .user-ident-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .user-ident strong { font-size: 15px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; }
+    .muted { color: var(--muted); font-size: 12px; }
+
+    .counts-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+    .count-group { background: #f8fafc; border: 1px solid var(--border); border-radius: 9px; padding: 7px 12px; display: flex; align-items: center; gap: 8px; }
+    .count-group .cg-label { font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.03em; }
+
+    .user-card-body { display: none; border-top: 1px solid var(--border); padding: 18px; background: #f8fafc; }
+    .user-card.open .user-card-body { display: block; }
+    .user-card.open .chevron { transform: rotate(180deg); }
+    .chevron { transition: transform 0.15s ease; display: inline-block; }
+
+    .split-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 1020px) { .split-grid { grid-template-columns: 1fr; } }
+    .sub-panel { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .sub-panel-title { display: flex; justify-content: space-between; align-items: center; margin: 0 0 10px; font-size: 13.5px; font-weight: 750; color: #0f172a; }
+    .sub-section-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 12px 0 6px; }
+    .sub-section-label:first-of-type { margin-top: 0; }
+
+    .item-list { display: flex; flex-direction: column; gap: 8px; }
+    .item-row { border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; background: #fff; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .item-row.assigned { background: #faf5ff; border-color: #e9d5ff; }
+    .item-row.created { background: #f0fdf4; border-color: #bbf7d0; }
+    .item-main { min-width: 0; }
+    .item-title { font-weight: 700; font-size: 13px; color: #0f172a; word-break: break-word; }
+    .item-meta { font-size: 11.5px; color: #475569; margin-top: 2px; word-break: break-all; }
+    .item-badges { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; flex-shrink: 0; }
+    .empty-mini { font-size: 12px; color: var(--muted); padding: 10px; border: 1px dashed #cbd5e1; border-radius: 8px; text-align: center; background: #f8fafc; }
+    .empty-state { text-align: center; padding: 42px 20px; color: var(--muted); background: #fff; border: 1px solid var(--border); border-radius: 12px; }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <aside class="app-sidebar" id="appSidebar">
+      <div class="sidebar-brand">
+        <div class="brand-icon"><img src="/assets/chargezone-icon.png" alt="ChargeZone" style="width:36px;height:36px;object-fit:contain;"></div>
+        <div class="brand-text">
+          <h2>ChargeRoam</h2>
+          <span>OCPI 2.2.1 Roaming Simulator</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="nav-group-title">WORKSPACE</div>
+        <a href="/" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+            <polyline points="17 11 19 13 23 9"></polyline>
+          </svg>
+          <span>Handshakes</span>
+        </a>
+
+        <div class="nav-group-title">SIMULATOR ROLES</div>
+        <a href="/cpo" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          <span>CPO Dashboard</span>
+        </a>
+        <a href="/cpo-locations" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+            <circle cx="12" cy="10" r="3"></circle>
+          </svg>
+          <span>Location Builder</span>
+        </a>
+        <a href="/emsp" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="1" y="3" width="15" height="13"></rect>
+            <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
+            <circle cx="5.5" cy="18.5" r="2.5"></circle>
+            <circle cx="18.5" cy="18.5" r="2.5"></circle>
+          </svg>
+          <span>eMSP Dashboard</span>
+        </a>
+
+        <div class="nav-group-title">OBSERVABILITY &amp; API</div>
+        <a href="/logs" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <line x1="3" y1="6" x2="3.01" y2="6"></line>
+            <line x1="3" y1="12" x2="3.01" y2="12"></line>
+            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+          </svg>
+          <span>Traffic Logs</span>
+        </a>
+        <a href="/docs" target="_blank" class="nav-item nav-item-external">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+          <span>Swagger Docs ↗</span>
+        </a>
+
+        <div class="nav-group-title" data-admin-only="true">ADMINISTRATION</div>
+        <a href="/users" class="nav-item" data-admin-only="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          <span>User Management</span>
+        </a>
+        <a href="/assignments" class="nav-item active" data-admin-only="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+            <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
+            <path d="M9 14l2 2 4-4"></path>
+          </svg>
+          <span>User Assignments</span>
+        </a>
+        <a href="/activity" class="nav-item" data-admin-only="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>User Activity</span>
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-user">
+          <span class="status-indicator"></span>
+          <div class="user-info">
+            <div class="username">Super Admin</div>
+            <div class="user-role">Authenticated Admin</div>
+          </div>
+        </div>
+        <button onclick="logout()" class="sidebar-logout-btn" title="Sign out">
+          <span>Sign Out</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="top-header">
+        <div>
+          <h1>🗂 User Handshakes &amp; Locations Overview</h1>
+          <p>See every user's assigned handshakes, assigned CPO locations, and the handshakes &amp; locations they created</p>
+        </div>
+        <button class="btn-outline" onclick="loadAssignments()">🔄 Refresh</button>
+      </header>
+
+      <main>
+        <section class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Onboarded Users</div>
+            <div class="stat-value" id="statUsers">0</div>
+            <div class="stat-sub">Plus Super Admin</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Total Handshakes</div>
+            <div class="stat-value" style="color: var(--primary);" id="statHandshakes">0</div>
+            <div class="stat-sub" id="statAssignedHsSub">0 assigned to users</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Total CPO Locations</div>
+            <div class="stat-value" style="color: var(--ok);" id="statLocations">0</div>
+            <div class="stat-sub" id="statAssignedLocSub">0 assigned to users</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Users With Assignments</div>
+            <div class="stat-value" style="color: var(--purple);" id="statUsersWithAssign">0</div>
+            <div class="stat-sub">Assigned handshakes or locations</div>
+          </div>
+        </section>
+
+        <section class="toolbar">
+          <div class="toolbar-left">
+            <input type="text" id="searchInput" placeholder="Search user, handshake partner, or location…" oninput="renderUsers()">
+            <select id="filterSelect" onchange="renderUsers()">
+              <option value="ALL">All Users</option>
+              <option value="ASSIGNED_LOC">Has Assigned Locations</option>
+              <option value="ASSIGNED_HS">Has Assigned Handshakes</option>
+              <option value="CREATED_LOC">Has Created Locations</option>
+              <option value="CREATED_HS">Has Created Handshakes</option>
+              <option value="ONLY_USERS">Regular Users Only</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn-outline" onclick="toggleAll(true)">Expand All</button>
+            <button class="btn-outline" onclick="toggleAll(false)">Collapse All</button>
+          </div>
+        </section>
+
+        <div id="usersContainer">
+          <div class="empty-state">Loading user assignments…</div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/assets/nav-auth.js"></script>
+  <script>
+    let allUserData = [];
+    const expandedIds = new Set();
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function statusBadge(status) {
+      const s = String(status || "").toUpperCase();
+      if (s === "CONNECTED") return `<span class="badge ok">CONNECTED</span>`;
+      if (s === "ERROR") return `<span class="badge bad">ERROR</span>`;
+      if (s === "CONNECTING") return `<span class="badge warn">CONNECTING</span>`;
+      return `<span class="badge neutral">${esc(s || "DISCONNECTED")}</span>`;
+    }
+
+    async function logout() {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login";
+    }
+
+    async function loadAssignments() {
+      const container = document.getElementById("usersContainer");
+      try {
+        const res = await fetch("/api/admin/users/assignments");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load user assignments");
+
+        allUserData = data.users || [];
+        const t = data.totals || {};
+
+        document.getElementById("statUsers").textContent = t.users ?? 0;
+        document.getElementById("statHandshakes").textContent = t.handshakes ?? 0;
+        document.getElementById("statAssignedHsSub").textContent = `${t.assignedHandshakeLinks ?? 0} assigned user link(s)`;
+        document.getElementById("statLocations").textContent = t.locations ?? 0;
+        document.getElementById("statAssignedLocSub").textContent = `${t.assignedLocationLinks ?? 0} assigned user link(s)`;
+
+        const usersWithAssign = allUserData.filter((u) => (u.counts?.assignedHandshakes || 0) > 0 || (u.counts?.assignedLocations || 0) > 0).length;
+        document.getElementById("statUsersWithAssign").textContent = usersWithAssign;
+
+        renderUsers();
+      } catch (err) {
+        container.innerHTML = `<div class="empty-state" style="color:var(--bad);">${esc(err.message)}</div>`;
+      }
+    }
+
+    function toggleCard(id) {
+      if (expandedIds.has(id)) expandedIds.delete(id);
+      else expandedIds.add(id);
+      const el = document.querySelector(`.user-card[data-uid="${CSS.escape(id)}"]`);
+      if (el) el.classList.toggle("open", expandedIds.has(id));
+    }
+
+    function toggleAll(open) {
+      document.querySelectorAll(".user-card").forEach((el) => {
+        const id = el.getAttribute("data-uid");
+        if (open) {
+          expandedIds.add(id);
+          el.classList.add("open");
+        } else {
+          expandedIds.delete(id);
+          el.classList.remove("open");
+        }
+      });
+    }
+
+    function renderHandshakeRow(h, type) {
+      const cls = type === "ASSIGNED" ? "assigned" : "created";
+      const relBadge = type === "ASSIGNED"
+        ? `<span class="badge purple">Assigned</span>`
+        : `<span class="badge ok">Created</span>`;
+      return `<div class="item-row ${cls}">
+        <div class="item-main">
+          <div class="item-title">${esc(h.name)} <span class="mono muted">(${esc(h.simulatorRole)} · ${esc(h.simulatorIdentity)})</span></div>
+          <div class="item-meta">
+            ${h.remoteVersionsUrl ? `<span class="mono">${esc(h.remoteVersionsUrl)}</span>` : `<span class="muted">No remote URL</span>`}
+            ${type === "ASSIGNED" ? ` · Owner: <strong>${esc(h.ownerLabel)}</strong>` : ""}
+          </div>
+        </div>
+        <div class="item-badges">
+          ${relBadge}
+          ${statusBadge(h.status)}
+        </div>
+      </div>`;
+    }
+
+    function renderLocationRow(loc, type) {
+      const cls = type === "ASSIGNED" ? "assigned" : "created";
+      const relBadge = type === "ASSIGNED"
+        ? `<span class="badge purple">Assigned</span>`
+        : `<span class="badge ok">Created</span>`;
+      return `<div class="item-row ${cls}">
+        <div class="item-main">
+          <div class="item-title">${esc(loc.name)} <span class="mono muted">(${esc(loc.locationId)})</span></div>
+          <div class="item-meta">
+            <span class="mono">${esc(loc.identity)}</span> · ${esc([loc.city, loc.country].filter(Boolean).join(", ") || "—")} · <strong>${loc.evseCount} EVSE${loc.evseCount === 1 ? "" : "s"}</strong>
+            ${type === "ASSIGNED" ? ` · Owner: <strong>${esc(loc.ownerLabel)}</strong>` : ""}
+          </div>
+        </div>
+        <div class="item-badges">
+          ${relBadge}
+          <span class="badge neutral">${loc.publish ? "Published" : "Hidden"}</span>
+        </div>
+      </div>`;
+    }
+
+    function renderUsers() {
+      const container = document.getElementById("usersContainer");
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const filter = document.getElementById("filterSelect").value;
+
+      const filtered = allUserData.filter((u) => {
+        if (filter === "ASSIGNED_LOC" && !(u.counts?.assignedLocations > 0)) return false;
+        if (filter === "ASSIGNED_HS" && !(u.counts?.assignedHandshakes > 0)) return false;
+        if (filter === "CREATED_LOC" && !(u.counts?.createdLocations > 0)) return false;
+        if (filter === "CREATED_HS" && !(u.counts?.createdHandshakes > 0)) return false;
+        if (filter === "ONLY_USERS" && u.role === "SUPER_ADMIN") return false;
+
+        if (!q) return true;
+        const haystack = [
+          u.username,
+          u.displayName,
+          ...(u.createdHandshakes || []).map((h) => `${h.name} ${h.remoteVersionsUrl} ${h.simulatorIdentity}`),
+          ...(u.assignedHandshakes || []).map((h) => `${h.name} ${h.remoteVersionsUrl} ${h.simulatorIdentity}`),
+          ...(u.createdLocations || []).map((l) => `${l.name} ${l.locationId} ${l.city} ${l.identity}`),
+          ...(u.assignedLocations || []).map((l) => `${l.name} ${l.locationId} ${l.city} ${l.identity}`),
+        ].join(" ").toLowerCase();
+        return haystack.includes(q);
+      });
+
+      if (!filtered.length) {
+        container.innerHTML = `<div class="empty-state">No users match the current search/filter.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map((u) => {
+        const isOpen = expandedIds.has(u.id);
+        const roleBadge = u.role === "SUPER_ADMIN"
+          ? `<span class="badge info">SUPER ADMIN</span>`
+          : (u.isActive ? `<span class="badge neutral">USER</span>` : `<span class="badge bad">SUSPENDED</span>`);
+
+        const c = u.counts || {};
+        return `<div class="user-card ${isOpen ? "open" : ""}" data-uid="${esc(u.id)}">
+          <div class="user-card-header" onclick="toggleCard('${esc(u.id)}')">
+            <div class="user-ident">
+              <div class="user-ident-top">
+                <strong>${esc(u.displayName)}</strong>
+                ${roleBadge}
+              </div>
+              <div class="muted mono">@${esc(u.username)}</div>
+            </div>
+
+            <div class="counts-row">
+              <div class="count-group">
+                <span class="cg-label">Handshakes</span>
+                <span class="badge ok">${c.createdHandshakes || 0} Created</span>
+                <span class="badge purple">${c.assignedHandshakes || 0} Assigned</span>
+              </div>
+              <div class="count-group">
+                <span class="cg-label">CPO Locations</span>
+                <span class="badge ok">${c.createdLocations || 0} Created</span>
+                <span class="badge purple">${c.assignedLocations || 0} Assigned</span>
+              </div>
+              <button type="button" class="btn-outline" onclick="event.stopPropagation(); toggleCard('${esc(u.id)}')">
+                Details <span class="chevron">▼</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="user-card-body">
+            <div class="split-grid">
+              <!-- Handshakes Column -->
+              <div class="sub-panel">
+                <div class="sub-panel-title">
+                  <span>🔗 Handshakes (${c.totalHandshakes || 0})</span>
+                  <span class="muted">${c.createdHandshakes || 0} created · ${c.assignedHandshakes || 0} assigned</span>
+                </div>
+
+                <div class="sub-section-label">Assigned to User (${(u.assignedHandshakes || []).length})</div>
+                <div class="item-list">
+                  ${(u.assignedHandshakes || []).length
+                    ? u.assignedHandshakes.map((h) => renderHandshakeRow(h, "ASSIGNED")).join("")
+                    : `<div class="empty-mini">No handshakes assigned to this user.</div>`}
+                </div>
+
+                <div class="sub-section-label">Created by User (${(u.createdHandshakes || []).length})</div>
+                <div class="item-list">
+                  ${(u.createdHandshakes || []).length
+                    ? u.createdHandshakes.map((h) => renderHandshakeRow(h, "CREATED")).join("")
+                    : `<div class="empty-mini">No handshakes created by this user.</div>`}
+                </div>
+              </div>
+
+              <!-- CPO Locations Column -->
+              <div class="sub-panel">
+                <div class="sub-panel-title">
+                  <span>📍 CPO Locations (${c.totalLocations || 0})</span>
+                  <span class="muted">${c.createdLocations || 0} created · ${c.assignedLocations || 0} assigned</span>
+                </div>
+
+                <div class="sub-section-label">Assigned to User (${(u.assignedLocations || []).length})</div>
+                <div class="item-list">
+                  ${(u.assignedLocations || []).length
+                    ? u.assignedLocations.map((l) => renderLocationRow(l, "ASSIGNED")).join("")
+                    : `<div class="empty-mini">No CPO locations assigned to this user.</div>`}
+                </div>
+
+                <div class="sub-section-label">Created by User (${(u.createdLocations || []).length})</div>
+                <div class="item-list">
+                  ${(u.createdLocations || []).length
+                    ? u.createdLocations.map((l) => renderLocationRow(l, "CREATED")).join("")
+                    : `<div class="empty-mini">No CPO locations created by this user.</div>`}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      }).join("");
+    }
+
+    loadAssignments();
+  </script>
+</body>
+</html>

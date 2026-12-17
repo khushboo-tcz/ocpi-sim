@@ -71,6 +71,7 @@ app.get("/logs", (req, res) => res.sendFile(path.join(__dirname, "public", "logs
 app.get("/cpo-locations", (req, res) => res.sendFile(path.join(__dirname, "public", "cpo-locations.html")));
 app.get("/location-builder", (req, res) => res.sendFile(path.join(__dirname, "public", "cpo-locations.html")));
 app.get("/users", (req, res) => res.sendFile(path.join(__dirname, "public", "users.html")));
+app.get("/assignments", (req, res) => res.sendFile(path.join(__dirname, "public", "assignments.html")));
 app.get("/activity", (req, res) => res.sendFile(path.join(__dirname, "public", "activity.html")));
 app.get("/bugs", (req, res) => res.sendFile(path.join(__dirname, "public", "bugs.html")));
 
