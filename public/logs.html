@@ -982,6 +982,73 @@
       outline: 2px solid #2458d3;
       outline-offset: 2px
     }
+
+    /* OCPI 2.2.1 Schema Validation UI */
+    .val-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+    .val-pill.ok { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+    .val-pill.warn { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+    .val-pill.bad { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+
+    .ocpi-val-box {
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+      margin-bottom: 12px;
+      overflow: hidden;
+      font-size: 12px;
+    }
+    .ocpi-val-box.ok { background: #f0fdf4; border-color: #bbf7d0; }
+    .ocpi-val-box.warn { background: #fffbeb; border-color: #fde68a; }
+    .ocpi-val-box.bad { background: #fef2f2; border-color: #fecaca; }
+    .ocpi-val-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 11px;
+      font-weight: 700;
+      flex-wrap: wrap;
+    }
+    .ocpi-val-schema {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #475569;
+      font-weight: 600;
+    }
+    .ocpi-val-list {
+      border-top: 1px solid rgba(15, 23, 42, 0.08);
+      padding: 8px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 180px;
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.7);
+    }
+    .ocpi-val-item {
+      display: flex;
+      gap: 7px;
+      align-items: baseline;
+      line-height: 1.4;
+      font-size: 11.5px;
+    }
+    .ocpi-val-path {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      color: #0f172a;
+      flex-shrink: 0;
+    }
+    .ocpi-val-msg.err { color: #b91c1c; }
+    .ocpi-val-msg.warn { color: #92400e; }
   </style>
 </head>
 
@@ -1241,6 +1308,7 @@
   </main>
   </div>
   </div>
+  <script src="/assets/ocpi-validator.js"></script>
   <script>
     // Global fetch interceptor for session expiration
     (function() {
@@ -1510,7 +1578,45 @@
       return true;
     }
 
-    function detailBlock(title, subtitle, method, url, statusBadges, headers, body, error) {
+    function createValidationBox(valResult) {
+      if (!valResult || valResult.status === 'SKIPPED') return null;
+      const cls = valResult.status === 'INVALID' ? 'bad' : valResult.status === 'WARN' ? 'warn' : 'ok';
+      const box = node('div', 'ocpi-val-box ' + cls);
+      const head = node('div', 'ocpi-val-header');
+
+      const left = node('div', '');
+      const icon = cls === 'bad' ? '✕' : cls === 'warn' ? '⚠' : '✓';
+      const labelText = cls === 'bad'
+        ? `${icon} OCPI 2.2.1 Invalid (${valResult.errors.length} error${valResult.errors.length === 1 ? '' : 's'}${valResult.warnings.length ? `, ${valResult.warnings.length} warn` : ''})`
+        : cls === 'warn'
+        ? `${icon} OCPI 2.2.1 Valid with ${valResult.warnings.length} warning${valResult.warnings.length === 1 ? '' : 's'}`
+        : `${icon} OCPI 2.2.1 Schema Valid`;
+      left.textContent = labelText;
+      head.append(left);
+      if (valResult.schema) {
+        head.append(node('span', 'ocpi-val-schema', valResult.schema));
+      }
+      box.append(head);
+
+      const issues = [
+        ...(valResult.errors || []).map(e => ({ kind: 'err', ...e })),
+        ...(valResult.warnings || []).map(w => ({ kind: 'warn', ...w })),
+      ];
+      if (issues.length) {
+        const list = node('div', 'ocpi-val-list');
+        for (const item of issues) {
+          const row = node('div', 'ocpi-val-item');
+          row.append(node('span', 'badge ' + (item.kind === 'err' ? 'bad' : 'warn'), item.kind === 'err' ? 'ERR' : 'WARN'));
+          row.append(node('span', 'ocpi-val-path', item.path));
+          row.append(node('span', 'ocpi-val-msg ' + item.kind, item.message));
+          list.append(row);
+        }
+        box.append(list);
+      }
+      return box;
+    }
+
+    function detailBlock(title, subtitle, method, url, statusBadges, headers, body, error, valResult) {
       const box = node('section', 'detail-box');
       const head = node('div', 'detail-header');
       const h3 = node('h3', '', title);
@@ -1543,6 +1649,9 @@
         box.append(errBox);
       }
 
+      const valBox = createValidationBox(valResult);
+      if (valBox) box.append(valBox);
+
       box.append(createCodeBlock('Headers', headers));
       box.append(createCodeBlock('Body / Payload', body, '— (No body)'));
 
@@ -1557,13 +1666,14 @@
       const req = tx.request;
       const res = tx.response;
       const isInbound = tx.direction === 'INBOUND';
+      const val = window.OcpiValidator ? window.OcpiValidator.validateTransaction(tx) : null;
 
       // Request Column
       const reqBadges = [badge(tx.direction || 'OUTBOUND', isInbound ? 'warn' : 'neutral')];
       if (tx.module) reqBadges.push(badge(tx.module, 'neutral'));
       const reqTitle = isInbound ? 'Request Received' : 'Request Sent';
       const reqSub = isInbound ? 'Incoming from client' : 'Outgoing to partner';
-      grid.append(detailBlock(reqTitle, reqSub, req?.method, req?.url, reqBadges, req?.headers, req?.body, null));
+      grid.append(detailBlock(reqTitle, reqSub, req?.method, req?.url, reqBadges, req?.headers, req?.body, null, val?.request));
 
       // Response Column
       const resTitle = isInbound ? 'Response Sent' : 'Response Received';
@@ -1584,7 +1694,7 @@
         resBadges.push(badge('NO RESPONSE', 'bad'));
       }
 
-      grid.append(detailBlock(resTitle, resSub, null, null, resBadges, res?.headers, res?.body, tx.error));
+      grid.append(detailBlock(resTitle, resSub, null, null, resBadges, res?.headers, res?.body, tx.error, val?.response));
 
       // Metadata footer
       const meta = node('div', 'meta-strip');
@@ -1683,6 +1793,18 @@
         tr.append(node('td', 'endpoint', req.url || '—'));
         const resultTd = node('td');
         resultTd.append(badge(c === 'SUCCESS' ? 'SUCCESS' : c === 'HTTP_ERROR' ? 'HTTP / OCPI ERROR' : c === 'TRANSPORT_ERROR' ? 'TRANSPORT ERROR' : 'PENDING', c === 'SUCCESS' ? 'ok' : c === 'HTTP_ERROR' || c === 'TRANSPORT_ERROR' ? 'bad' : 'warn'));
+        if (window.OcpiValidator) {
+          const v = window.OcpiValidator.validateTransaction(tx);
+          const vDiv = node('div', '');
+          const vCls = v.overall === 'INVALID' ? 'bad' : v.overall === 'WARN' ? 'warn' : 'ok';
+          const vTxt = v.overall === 'INVALID'
+            ? `✕ ${v.totalErrors} schema err`
+            : v.overall === 'WARN'
+            ? `⚠ ${v.totalWarnings} warn`
+            : '✓ OCPI 2.2.1';
+          vDiv.append(node('span', 'val-pill ' + vCls, vTxt));
+          resultTd.append(vDiv);
+        }
         if (c !== 'SUCCESS') resultTd.append(node('div', 'error-text', statusText(tx)));
         tr.append(resultTd);
         const httpTd = node('td', 'count-cell');

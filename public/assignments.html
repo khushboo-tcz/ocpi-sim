@@ -360,7 +360,7 @@
         : `<span class="badge ok">Created</span>`;
       return `<div class="item-row ${cls}">
         <div class="item-main">
-          <div class="item-title">${esc(h.name)} <span class="mono muted">(${esc(h.simulatorRole)} · ${esc(h.simulatorIdentity)})</span></div>
+          <div class="item-title">${esc(h.name)} <span class="mono muted">(${esc(h.simulatorRole)} · OCPI ${esc(h.ocpiVersion || "2.2.1")} · ${esc(h.simulatorIdentity)})</span></div>
           <div class="item-meta">
             ${h.remoteVersionsUrl ? `<span class="mono">${esc(h.remoteVersionsUrl)}</span>` : `<span class="muted">No remote URL</span>`}
             ${type === "ASSIGNED" ? ` · Owner: <strong>${esc(h.ownerLabel)}</strong>` : ""}

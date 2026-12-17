@@ -466,6 +466,7 @@ async function persistHandshakeToDb({
   simulatorCountryCode = null,
   simulatorPartyId = null,
   simulatorBusinessName = null,
+  ocpiVersion = null,
 }) {
   try {
     if (getConnectionStatus() === "CONNECTED") {
@@ -511,6 +512,8 @@ async function persistHandshakeToDb({
       }
       profile.userId = ownerId;
       profile.simulatorRole = role;
+      const resolvedVersion = String(ocpiVersion || profile.ocpiVersion || CONFIG.version || "2.2.1").trim();
+      profile.ocpiVersion = resolvedVersion;
       profile.simulatorCountryCode = (simulatorCountryCode || simulator.countryCode || "IN").toUpperCase();
       profile.simulatorPartyId = (simulatorPartyId || simulator.partyId || "CZS").toUpperCase();
       profile.simulatorBusinessName = simulatorBusinessName || simulator.businessName || "ChargeRoam";
@@ -530,11 +533,11 @@ async function persistHandshakeToDb({
       profile.lastHandshakeAt = new Date();
       await profile.save();
 
-      let versionDoc = await OcpiVersion.findOne({ profileId: profile._id, version: CONFIG.version });
+      let versionDoc = await OcpiVersion.findOne({ profileId: profile._id, version: resolvedVersion });
       if (!versionDoc) {
         versionDoc = new OcpiVersion({
           profileId: profile._id,
-          version: CONFIG.version,
+          version: resolvedVersion,
           versionsUrl: remoteVersionsUrl,
           discoveryStatus: "DISCOVERED",
           source: "DISCOVERED",

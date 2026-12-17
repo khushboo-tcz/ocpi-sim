@@ -159,7 +159,7 @@ router.get("/assignments", async (req, res) => {
     const [dbUsers, allProfiles, allLocations] = await Promise.all([
       User.find({}).sort({ username: 1 }).lean(),
       OcpiConnectionProfile.find({})
-        .select("userId assignedUserIds name simulatorRole simulatorCountryCode simulatorPartyId connectionMode remoteVersionsUrl partnerRoles status lastHandshakeAt createdAt")
+        .select("userId assignedUserIds name ocpiVersion simulatorRole simulatorCountryCode simulatorPartyId connectionMode remoteVersionsUrl partnerRoles status lastHandshakeAt createdAt")
         .sort({ createdAt: -1 })
         .lean(),
       OcpiLocation.find({})
@@ -184,6 +184,7 @@ router.get("/assignments", async (req, res) => {
       return {
         id: String(p._id),
         name: p.name || firstPartner?.business_details?.name || "Unnamed Partner",
+        ocpiVersion: p.ocpiVersion || "2.2.1",
         simulatorRole: p.simulatorRole || "EMSP",
         simulatorIdentity: `${p.simulatorCountryCode || "IN"}-${p.simulatorPartyId || "CZS"}`,
         partnerIdentity: firstPartner ? `${firstPartner.country_code}-${firstPartner.party_id}` : "",

@@ -2300,6 +2300,7 @@
             partnerDisplay,
             c.simulatorParty,
             c.simulatorRole,
+            c.ocpiVersion,
             c.status,
             c.remoteVersionsUrl,
             c.ownerUsername,
@@ -2403,6 +2404,7 @@
                   <td>
                     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                       <span class="badge ${roleBadgeClass}" style="font-size: 10.5px; padding: 2px 8px;">${escapeHtml(c.simulatorRole)}</span>
+                      <span class="badge neutral" style="font-size: 10.5px; padding: 2px 7px;">OCPI ${escapeHtml(c.ocpiVersion || "2.2.1")}</span>
                       <span style="font-size: 12px; font-weight: 600;">${escapeHtml(partnerDisplay)}</span>
                     </div>
                     ${c.simulatorParty ? `<div style="font-size: 11px; color: #2563eb; margin-top: 2px;">Sim: <strong>${escapeHtml(c.simulatorParty)}</strong></div>` : ""}
@@ -2450,6 +2452,7 @@
               <div class="conn-top" style="margin-bottom: 8px;">
                 <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                   <span class="badge ${roleBadgeClass}" style="font-size: 11px; padding: 3px 9px;">${escapeHtml(c.simulatorRole)}</span>
+                  <span class="badge neutral" style="font-size: 11px; padding: 3px 8px;">OCPI ${escapeHtml(c.ocpiVersion || "2.2.1")}</span>
                   <span class="badge dot ${c.status === 'CONNECTED' ? 'ok' : 'bad'}" style="font-size: 11px; padding: 3px 9px;">${escapeHtml(c.status || "CONNECTED")}</span>
                 </div>
                 <div class="menu-container">

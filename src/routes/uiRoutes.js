@@ -437,6 +437,7 @@ router.post("/handshake", async (req, res) => {
     );
 
     const finalTokenFormat = useRawToken ? "RAW" : "BASE64";
+    const negotiatedVersion = String(selectedVersion.version || details.version || CONFIG.version || "2.2.1").trim();
     let activeProfileDoc = null;
 
     if (isBothRole) {
@@ -445,6 +446,7 @@ router.post("/handshake", async (req, res) => {
       const emspProfile = await persistHandshakeToDb({
         userId: ownerId,
         role: "EMSP",
+        ocpiVersion: negotiatedVersion,
         localToken: handshakeLocalToken,
         simulatorCountryCode: nextCountry,
         simulatorPartyId: nextParty,
@@ -463,6 +465,7 @@ router.post("/handshake", async (req, res) => {
       const cpoProfile = await persistHandshakeToDb({
         userId: ownerId,
         role: "CPO",
+        ocpiVersion: negotiatedVersion,
         localToken: handshakeLocalToken,
         simulatorCountryCode: nextCountry,
         simulatorPartyId: nextParty,
@@ -489,6 +492,7 @@ router.post("/handshake", async (req, res) => {
         userId: ownerId,
         profileId: state.activeProfileId || null,
         role: targetRole,
+        ocpiVersion: negotiatedVersion,
         localToken: handshakeLocalToken,
         simulatorCountryCode: nextCountry,
         simulatorPartyId: nextParty,
@@ -742,6 +746,7 @@ router.get("/connections", async (req, res) => {
         ownerUsername: ownerInfo.username,
         ownerDisplayName: ownerInfo.displayName,
         name: p.name || `Partner (${role})`,
+        ocpiVersion: p.ocpiVersion || "2.2.1",
         simulatorRole: role,
         simulatorCountryCode: simCountry,
         simulatorPartyId: simParty,

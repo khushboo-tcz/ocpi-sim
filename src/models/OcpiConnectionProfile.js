@@ -27,6 +27,7 @@ const ocpiConnectionProfileSchema = new mongoose.Schema(
     userId: { type: String, default: "SUPER_ADMIN", index: true },
     assignedUserIds: { type: [String], default: [], index: true },
     name: { type: String, default: "Default Partner" },
+    ocpiVersion: { type: String, default: "2.2.1", trim: true },
     simulatorRole: { type: String, enum: ["CPO", "EMSP"], default: "EMSP", required: true },
     simulatorCountryCode: { type: String, default: "IN", uppercase: true, trim: true },
     simulatorPartyId: { type: String, default: "CZS", uppercase: true, trim: true },
