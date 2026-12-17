@@ -465,37 +465,63 @@
 
     /* Handshake Connections Toolbar & View Modes */
     .connections-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      justify-content: space-between;
       background: #f8fafc;
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 12px;
       padding: 12px 14px;
-      margin-bottom: 16px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
 
-    .connections-toolbar-filters {
+    .conn-toolbar-top {
       display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
       align-items: center;
-      flex: 1;
-      min-width: 240px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .conn-toolbar-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+    }
+
+    .conn-filter-groups {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .conn-filter-unit {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .conn-filter-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #64748b;
     }
 
     .conn-search-wrap {
       position: relative;
       flex: 1;
-      min-width: 210px;
-      max-width: 340px;
+      min-width: 240px;
     }
 
     .conn-search-wrap svg {
       position: absolute;
-      left: 10px;
+      left: 11px;
       top: 50%;
       transform: translateY(-50%);
       color: #64748b;
@@ -504,13 +530,40 @@
 
     .conn-search-input {
       width: 100%;
-      padding: 8px 12px 8px 32px;
+      height: 36px;
+      padding: 0 32px 0 34px;
       border: 1px solid #cbd5e1;
       border-radius: 8px;
       font-size: 13px;
       background: #fff;
       color: #0f172a;
       outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .conn-search-clear {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: #e2e8f0;
+      color: #475569;
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .conn-search-clear:hover {
+      background: #cbd5e1;
+      color: #0f172a;
     }
 
     .conn-search-input:focus,
@@ -520,10 +573,11 @@
     }
 
     .conn-filter-select {
-      padding: 8px 10px;
+      height: 30px;
+      padding: 0 10px;
       border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      font-size: 12.5px;
+      border-radius: 7px;
+      font-size: 12px;
       font-weight: 600;
       background: #fff;
       color: #1e293b;
@@ -531,10 +585,53 @@
       cursor: pointer;
     }
 
+    .seg-pills {
+      display: inline-flex;
+      background: #e2e8f0;
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-pill {
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-size: 12px;
+      font-weight: 650;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.12s ease;
+    }
+
+    .seg-pill:hover {
+      color: #0f172a;
+    }
+
+    .seg-pill.active {
+      background: #fff;
+      color: #0f172a;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+    }
+
+    .seg-pill.active.pill-cpo {
+      color: #6b21a8;
+    }
+
+    .seg-pill.active.pill-emsp {
+      color: #1d4ed8;
+    }
+
+    .seg-pill.active.pill-ok {
+      color: #15803d;
+    }
+
     .connections-toolbar-right {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       flex-wrap: wrap;
     }
 
@@ -542,11 +639,23 @@
       font-size: 12px;
       font-weight: 650;
       color: #475569;
-      background: #fff;
-      border: 1px solid var(--border);
-      padding: 5px 10px;
-      border-radius: 999px;
       white-space: nowrap;
+    }
+
+    .conn-reset-link {
+      border: none;
+      background: transparent;
+      color: #dc2626;
+      font-size: 12px;
+      font-weight: 650;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 6px;
+      display: none;
+    }
+
+    .conn-reset-link:hover {
+      background: #fee2e2;
     }
 
     .view-toggle-group {
@@ -555,6 +664,8 @@
       border-radius: 8px;
       padding: 2px;
       gap: 2px;
+      height: 36px;
+      align-items: center;
     }
 
     .view-toggle-btn {
@@ -563,7 +674,7 @@
       color: #475569;
       font-size: 12px;
       font-weight: 650;
-      padding: 5px 10px;
+      padding: 6px 11px;
       border-radius: 6px;
       cursor: pointer;
       display: inline-flex;
@@ -1368,45 +1479,64 @@
 
       <!-- Search, Filter & View Mode Toolbar -->
       <div class="connections-toolbar">
-        <div class="connections-toolbar-filters">
+        <div class="conn-toolbar-top">
           <div class="conn-search-wrap">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
-            <input type="text" id="connSearchInput" class="conn-search-input" placeholder="Search partner, party ID, URL, owner, user…" oninput="renderConnections()">
+            <input type="text" id="connSearchInput" class="conn-search-input" placeholder="Search by partner, party ID, simulator ID, URL, or assigned user…" oninput="onConnSearchInput()">
+            <button type="button" id="connSearchClearBtn" class="conn-search-clear" title="Clear search" onclick="clearConnSearch()">✕</button>
           </div>
-          <select id="connRoleFilter" class="conn-filter-select" onchange="renderConnections()" title="Filter by Simulator Role">
-            <option value="ALL">All Roles</option>
-            <option value="CPO">⚡ CPO</option>
-            <option value="EMSP">🔌 eMSP</option>
-          </select>
-          <select id="connStatusFilter" class="conn-filter-select" onchange="renderConnections()" title="Filter by Status">
-            <option value="ALL">All Statuses</option>
-            <option value="CONNECTED">● Connected</option>
-            <option value="DISCONNECTED">○ Disconnected / Error</option>
-          </select>
-          <select id="connAssignFilter" class="conn-filter-select" style="display: none;" onchange="renderConnections()" title="Filter by User Assignment">
-            <option value="ALL">All Sharing</option>
-            <option value="ASSIGNED">👥 Shared / Assigned</option>
-            <option value="UNASSIGNED">🔒 Not Shared</option>
-          </select>
-          <select id="connSortSelect" class="conn-filter-select" onchange="renderConnections()" title="Sort Handshakes">
-            <option value="NEWEST">Sort: Newest</option>
-            <option value="NAME_ASC">Sort: Name (A–Z)</option>
-            <option value="ROLE">Sort: Role</option>
-            <option value="STATUS">Sort: Status</option>
-          </select>
-          <button type="button" id="connResetFiltersBtn" class="btn-view-card" style="padding: 7px 11px; font-size: 12px; display: none;" onclick="resetConnectionFilters()">
-            ✕ Reset
-          </button>
-        </div>
 
-        <div class="connections-toolbar-right">
-          <span id="connResultCount" class="conn-result-count">0 handshakes</span>
+          <div class="seg-pills" id="connRolePills" role="group" aria-label="Filter by role">
+            <button type="button" class="seg-pill active" data-val="ALL" onclick="setConnFilter('role', 'ALL')">All Roles</button>
+            <button type="button" class="seg-pill pill-cpo" data-val="CPO" onclick="setConnFilter('role', 'CPO')">⚡ CPO</button>
+            <button type="button" class="seg-pill pill-emsp" data-val="EMSP" onclick="setConnFilter('role', 'EMSP')">🔌 eMSP</button>
+          </div>
+
           <div class="view-toggle-group" role="group" aria-label="View Mode">
             <button type="button" id="viewModeGridBtn" class="view-toggle-btn active" onclick="setConnectionsViewMode('grid')">▦ Cards</button>
             <button type="button" id="viewModeTableBtn" class="view-toggle-btn" onclick="setConnectionsViewMode('table')">☰ Table</button>
+          </div>
+        </div>
+
+        <div class="conn-toolbar-bottom">
+          <div class="conn-filter-groups">
+            <div class="conn-filter-unit">
+              <span class="conn-filter-label">Status</span>
+              <div class="seg-pills" id="connStatusPills" role="group" aria-label="Filter by status">
+                <button type="button" class="seg-pill active" data-val="ALL" onclick="setConnFilter('status', 'ALL')">All</button>
+                <button type="button" class="seg-pill pill-ok" data-val="CONNECTED" onclick="setConnFilter('status', 'CONNECTED')">● Connected</button>
+                <button type="button" class="seg-pill" data-val="DISCONNECTED" onclick="setConnFilter('status', 'DISCONNECTED')">○ Offline</button>
+              </div>
+            </div>
+
+            <div class="conn-filter-unit" id="connAssignFilter" style="display: none;">
+              <span class="conn-filter-label">Sharing</span>
+              <div class="seg-pills" id="connAssignPills" role="group" aria-label="Filter by sharing">
+                <button type="button" class="seg-pill active" data-val="ALL" onclick="setConnFilter('assign', 'ALL')">All</button>
+                <button type="button" class="seg-pill" data-val="ASSIGNED" onclick="setConnFilter('assign', 'ASSIGNED')">Shared</button>
+                <button type="button" class="seg-pill" data-val="UNASSIGNED" onclick="setConnFilter('assign', 'UNASSIGNED')">Unshared</button>
+              </div>
+            </div>
+
+            <div class="conn-filter-unit">
+              <span class="conn-filter-label">Sort</span>
+              <select id="connSortSelect" class="conn-filter-select" onchange="renderConnections()" title="Sort Handshakes">
+                <option value="NEWEST">Newest First</option>
+                <option value="NAME_ASC">Name (A–Z)</option>
+                <option value="ROLE">Role (CPO / eMSP)</option>
+                <option value="STATUS">Status</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="connections-toolbar-right">
+            <span id="connResultCount" class="conn-result-count">0 handshakes</span>
+            <button type="button" id="connResetFiltersBtn" class="conn-reset-link" onclick="resetConnectionFilters()">
+              ✕ Reset filters
+            </button>
           </div>
         </div>
       </div>
@@ -1785,7 +1915,7 @@
               filterSel.style.display = "inline-block";
             }
             if (assignFilterSel) {
-              assignFilterSel.style.display = "inline-block";
+              assignFilterSel.style.display = "inline-flex";
             }
             if (formSel && formWrap) {
               formSel.innerHTML = `<option value="SUPER_ADMIN">Super Admin (Myself)</option>` +
@@ -2088,6 +2218,32 @@
     }
 
     let connectionsViewMode = localStorage.getItem("ocpi_conn_view_mode") || "grid";
+    const connFilters = { role: "ALL", status: "ALL", assign: "ALL" };
+
+    function setConnFilter(key, val) {
+      connFilters[key] = val;
+      const groupId = key === "role" ? "connRolePills" : key === "status" ? "connStatusPills" : "connAssignPills";
+      document.querySelectorAll(`#${groupId} .seg-pill`).forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-val") === val);
+      });
+      renderConnections();
+    }
+
+    function onConnSearchInput() {
+      const inp = document.getElementById("connSearchInput");
+      const clearBtn = document.getElementById("connSearchClearBtn");
+      if (clearBtn) clearBtn.style.display = inp && inp.value.trim() ? "flex" : "none";
+      renderConnections();
+    }
+
+    function clearConnSearch() {
+      const inp = document.getElementById("connSearchInput");
+      if (inp) {
+        inp.value = "";
+        inp.focus();
+      }
+      onConnSearchInput();
+    }
 
     function setConnectionsViewMode(mode) {
       connectionsViewMode = mode === "table" ? "table" : "grid";
@@ -2101,23 +2257,27 @@
 
     function resetConnectionFilters() {
       const s = document.getElementById("connSearchInput");
-      const r = document.getElementById("connRoleFilter");
-      const st = document.getElementById("connStatusFilter");
-      const a = document.getElementById("connAssignFilter");
+      const clearBtn = document.getElementById("connSearchClearBtn");
       const sort = document.getElementById("connSortSelect");
       if (s) s.value = "";
-      if (r) r.value = "ALL";
-      if (st) st.value = "ALL";
-      if (a) a.value = "ALL";
+      if (clearBtn) clearBtn.style.display = "none";
       if (sort) sort.value = "NEWEST";
+      connFilters.role = "ALL";
+      connFilters.status = "ALL";
+      connFilters.assign = "ALL";
+      ["connRolePills", "connStatusPills", "connAssignPills"].forEach(id => {
+        document.querySelectorAll(`#${id} .seg-pill`).forEach(btn => {
+          btn.classList.toggle("active", btn.getAttribute("data-val") === "ALL");
+        });
+      });
       renderConnections();
     }
 
     function getFilteredConnections() {
       const q = (document.getElementById("connSearchInput")?.value || "").trim().toLowerCase();
-      const roleFilter = document.getElementById("connRoleFilter")?.value || "ALL";
-      const statusFilter = document.getElementById("connStatusFilter")?.value || "ALL";
-      const assignFilter = document.getElementById("connAssignFilter")?.value || "ALL";
+      const roleFilter = connFilters.role || "ALL";
+      const statusFilter = connFilters.status || "ALL";
+      const assignFilter = connFilters.assign || "ALL";
       const sortBy = document.getElementById("connSortSelect")?.value || "NEWEST";
 
       const hasActiveFilter = Boolean(q || roleFilter !== "ALL" || statusFilter !== "ALL" || assignFilter !== "ALL" || sortBy !== "NEWEST");
