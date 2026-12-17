@@ -45,7 +45,26 @@
       }
     }
 
-    // 2. Inject Bug Tracker link for all authenticated users (if not already present)
+    // 2. Inject JSON Validator link for users with validator permission (or Super Admin)
+    const canSeeValidator = user.isSuperAdmin || (Array.isArray(user.allowedPages) && user.allowedPages.includes("validator"));
+    if (sidebarNav && canSeeValidator && !sidebarNav.querySelector('a[href="/validator"]')) {
+      const valLink = document.createElement("a");
+      valLink.href = "/validator";
+      valLink.className = "nav-item" + (window.location.pathname === "/validator" || window.location.pathname === "/validator.html" ? " active" : "");
+      valLink.innerHTML =
+        `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+        `<path d="M9 11l3 3L22 4"></path>` +
+        `<path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>` +
+        `<span>JSON Validator</span>`;
+      const logsNav = sidebarNav.querySelector('a[href="/logs"]') || sidebarNav.querySelector('a[href="/logs.html"]');
+      if (logsNav && logsNav.parentNode) {
+        logsNav.insertAdjacentElement("afterend", valLink);
+      } else {
+        sidebarNav.appendChild(valLink);
+      }
+    }
+
+    // 2a. Inject Bug Tracker link for all authenticated users (if not already present)
     if (sidebarNav && !sidebarNav.querySelector('a[href="/bugs"]')) {
       const bugGrp = document.createElement("div");
       bugGrp.className = "nav-group-title";
@@ -133,6 +152,8 @@
         "/emsp.html": "emsp",
         "/logs": "logs",
         "/logs.html": "logs",
+        "/validator": "validator",
+        "/validator.html": "validator",
         "/docs": "docs",
         "/api-docs": "docs",
       };

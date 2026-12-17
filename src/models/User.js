@@ -6,6 +6,7 @@ const ALL_PAGES = [
   "cpo-locations",
   "emsp",
   "logs",
+  "validator",
   "docs",
 ];
 

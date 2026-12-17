@@ -77,6 +77,13 @@ const {
 } = require("../services/sessionSimulationService");
 const { getMemoryLogs, clearMemoryLogs } = require("../services/logger");
 const {
+  validateTransactionWithJsonSchemas,
+  getLoadedSchemaCount,
+  getLoadedSchemaNames,
+  getRawSchema,
+  validateAgainstSchema,
+} = require("../services/ocpiJsonSchemaService");
+const {
   getRetentionConfig,
   updateRetentionConfig,
   computeNextRunAt,
@@ -2670,6 +2677,109 @@ router.get("/logs/:id", async (req, res) => {
     return res.status(404).json({ error: "Log record not found." });
   } catch (err) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/validator/schemas - List all 53 OCPI 2.2.1 JSON schemas + ocpi.error.json
+router.get("/validator/schemas", (req, res) => {
+  try {
+    const names = getLoadedSchemaNames();
+    const schemas = names.map((name) => {
+      const stripped = name.replace(/^ocpi\.2_2_1\./, "").replace(/^ocpi\./, "").replace(/\.json$/, "");
+      const rootKey = stripped.split(".")[0];
+      const groupMap = {
+        location: "Locations",
+        locations: "Locations",
+        evse: "Locations (EVSE)",
+        connector: "Locations (Connector)",
+        tariff: "Tariffs",
+        tariffs: "Tariffs",
+        session: "Sessions",
+        sessions: "Sessions",
+        cdr: "CDRs",
+        cdrs: "CDRs",
+        token: "Tokens",
+        tokens: "Tokens",
+        commands: "Commands",
+        chargingprofiles: "Charging Profiles",
+        credentials: "Credentials",
+        versions: "Versions",
+        version_details: "Versions",
+        hubclientinfo: "Hub Client Info",
+        hubclientinfos: "Hub Client Info",
+        error: "Error Envelope",
+      };
+      return {
+        name,
+        group: groupMap[rootKey] || "Other",
+        label: stripped.replace(/\./g, " · ").replace(/_/g, " "),
+      };
+    });
+    return res.json({
+      success: true,
+      count: schemas.length,
+      schemas,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/validator/schemas/:name - Fetch raw JSON Schema definition for inspection
+router.get("/validator/schemas/:name", (req, res) => {
+  const name = String(req.params.name || "");
+  const schema = getRawSchema(name);
+  if (!schema) {
+    return res.status(404).json({ success: false, error: `Schema "${name}" not found.` });
+  }
+  return res.json({ success: true, name, schema });
+});
+
+// POST /api/validator/validate - Validate a single JSON payload against a selected OCPI 2.2.1 schema
+router.post("/validator/validate", (req, res) => {
+  try {
+    const { schemaName, payload } = req.body || {};
+    if (!schemaName) {
+      return res.status(400).json({ success: false, error: "Please select a schema to validate against." });
+    }
+    const result = validateAgainstSchema(schemaName, payload);
+    return res.json({
+      success: true,
+      ...result,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: "Validation failed: " + err.message });
+  }
+});
+
+// POST /api/logs/validate - Read-only OCPI 2.2.1 JSON Schema validation for traffic logs (never blocks live /ocpi/* traffic)
+router.post("/logs/validate", (req, res) => {
+  try {
+    const list = Array.isArray(req.body?.transactions)
+      ? req.body.transactions
+      : req.body?.transaction
+      ? [req.body.transaction]
+      : [];
+
+    const capped = list.slice(0, 100);
+    const results = {};
+    for (const tx of capped) {
+      const key = String(tx?.id || tx?.requestId || "");
+      if (!key) continue;
+      results[key] = validateTransactionWithJsonSchemas(tx);
+    }
+
+    return res.json({
+      success: true,
+      engine: "AJV_2_2_1",
+      schemasLoaded: getLoadedSchemaCount(),
+      results,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: "Schema validation error: " + err.message,
+    });
   }
 });
 

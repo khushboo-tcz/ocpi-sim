@@ -68,6 +68,7 @@ app.use(express.static(path.join(__dirname, "public")));
 app.get("/emsp", (req, res) => res.sendFile(path.join(__dirname, "public", "emsp.html")));
 app.get("/cpo", (req, res) => res.sendFile(path.join(__dirname, "public", "cpo.html")));
 app.get("/logs", (req, res) => res.sendFile(path.join(__dirname, "public", "logs.html")));
+app.get("/validator", (req, res) => res.sendFile(path.join(__dirname, "public", "validator.html")));
 app.get("/cpo-locations", (req, res) => res.sendFile(path.join(__dirname, "public", "cpo-locations.html")));
 app.get("/location-builder", (req, res) => res.sendFile(path.join(__dirname, "public", "cpo-locations.html")));
 app.get("/users", (req, res) => res.sendFile(path.join(__dirname, "public", "users.html")));

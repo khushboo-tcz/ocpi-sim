@@ -15,7 +15,7 @@ const AUTH_CREDENTIALS = {
 };
 
 const SUPER_ADMIN_ID = "SUPER_ADMIN";
-const ALL_PAGES = ["handshakes", "cpo", "cpo-locations", "emsp", "logs", "docs"];
+const ALL_PAGES = ["handshakes", "cpo", "cpo-locations", "emsp", "logs", "validator", "docs"];
 
 const PAGE_TO_URL = {
   handshakes: "/",
@@ -23,6 +23,7 @@ const PAGE_TO_URL = {
   "cpo-locations": "/cpo-locations",
   emsp: "/emsp",
   logs: "/logs",
+  validator: "/validator",
   docs: "/docs",
 };
 
@@ -341,6 +342,7 @@ function getRequiredPageForPath(pathname) {
   if (p === "/cpo-locations" || p === "/cpo-locations.html" || p === "/location-builder") return "cpo-locations";
   if (p === "/emsp" || p === "/emsp.html") return "emsp";
   if (p === "/logs" || p === "/logs.html") return "logs";
+  if (p === "/validator" || p === "/validator.html") return "validator";
   if (p.startsWith("/docs") || p.startsWith("/api-docs") || p === "/swagger" || p === "/swagger.json") return "docs";
   return null;
 }
@@ -355,6 +357,7 @@ function getRequiredPagesForApi(pathname) {
   if (p.startsWith("/api/cpo/locations")) return ["cpo-locations", "cpo"];
   if (p.startsWith("/api/cpo/") || p.startsWith("/api/simulation/")) return ["cpo", "cpo-locations"];
   if (p.startsWith("/api/logs")) return ["logs"];
+  if (p.startsWith("/api/validator")) return ["validator"];
   return null;
 }
 

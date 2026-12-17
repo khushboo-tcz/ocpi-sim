@@ -1578,6 +1578,45 @@
       return true;
     }
 
+    const schemaValidationCache = new Map();
+
+    function getTxValidation(tx) {
+      if (!tx) return null;
+      const key = String(tx.id || tx.requestId || '');
+      if (key && schemaValidationCache.has(key)) {
+        return schemaValidationCache.get(key);
+      }
+      return window.OcpiValidator ? window.OcpiValidator.validateTransaction(tx) : null;
+    }
+
+    async function validateVisibleTransactions(list) {
+      if (!Array.isArray(list) || !list.length) return;
+      const uncached = list.filter(tx => {
+        const key = String(tx.id || tx.requestId || '');
+        return key && !schemaValidationCache.has(key);
+      });
+      if (!uncached.length) return;
+      try {
+        const res = await fetch('/api/logs/validate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ transactions: uncached }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.results && typeof data.results === 'object') {
+          let updated = false;
+          for (const [k, v] of Object.entries(data.results)) {
+            schemaValidationCache.set(String(k), v);
+            updated = true;
+          }
+          if (updated) render();
+        }
+      } catch (_) {
+        // Fallback to client-side OcpiValidator silently
+      }
+    }
+
     function createValidationBox(valResult) {
       if (!valResult || valResult.status === 'SKIPPED') return null;
       const cls = valResult.status === 'INVALID' ? 'bad' : valResult.status === 'WARN' ? 'warn' : 'ok';
@@ -1666,7 +1705,7 @@
       const req = tx.request;
       const res = tx.response;
       const isInbound = tx.direction === 'INBOUND';
-      const val = window.OcpiValidator ? window.OcpiValidator.validateTransaction(tx) : null;
+      const val = getTxValidation(tx);
 
       // Request Column
       const reqBadges = [badge(tx.direction || 'OUTBOUND', isInbound ? 'warn' : 'neutral')];
@@ -1793,8 +1832,8 @@
         tr.append(node('td', 'endpoint', req.url || '—'));
         const resultTd = node('td');
         resultTd.append(badge(c === 'SUCCESS' ? 'SUCCESS' : c === 'HTTP_ERROR' ? 'HTTP / OCPI ERROR' : c === 'TRANSPORT_ERROR' ? 'TRANSPORT ERROR' : 'PENDING', c === 'SUCCESS' ? 'ok' : c === 'HTTP_ERROR' || c === 'TRANSPORT_ERROR' ? 'bad' : 'warn'));
-        if (window.OcpiValidator) {
-          const v = window.OcpiValidator.validateTransaction(tx);
+        const v = getTxValidation(tx);
+        if (v) {
           const vDiv = node('div', '');
           const vCls = v.overall === 'INVALID' ? 'bad' : v.overall === 'WARN' ? 'warn' : 'ok';
           const vTxt = v.overall === 'INVALID'
@@ -1930,6 +1969,7 @@
           (data.source ? ' [' + data.source + ']' : '') +
           autoPausedNote;
         render();
+        validateVisibleTransactions(transactions);
       } catch (error) {
         rows.replaceChildren(); const tr = node('tr'); const td = node('td', 'empty', 'Could not load logs: ' + error.message); td.colSpan = 10; tr.append(td); rows.append(tr); document.getElementById('updated').textContent = 'Log loading failed';
       } finally {

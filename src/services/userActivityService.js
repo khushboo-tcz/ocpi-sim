@@ -574,8 +574,8 @@ function userActivityMiddleware(req, res, next) {
   if (req.path.startsWith("/api/auth/")) {
     return next();
   }
-  // Avoid logging activity-log clear on itself recursively unless desired — keep it clean
-  if (req.path.startsWith("/api/admin/activity")) {
+  // Avoid logging activity-log clear or read-only log/schema validation calls
+  if (req.path.startsWith("/api/admin/activity") || req.path === "/api/logs/validate" || req.path.startsWith("/api/validator")) {
     return next();
   }
 

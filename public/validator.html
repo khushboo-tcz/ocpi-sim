@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OCPI 2.2.1 JSON Validator · ChargeRoam</title>
+  <link rel="icon" type="image/png" href="/assets/chargezone-icon.png">
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --ok: #16a34a;
+      --ok-bg: #dcfce7;
+      --bad: #dc2626;
+      --bad-bg: #fee2e2;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --info: #1d4ed8;
+      --info-bg: #dbeafe;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    .app-layout { display: flex; min-height: 100vh; }
+    .app-sidebar { width: 250px; background: #0f172a; color: #e2e8f0; position: fixed; top: 0; left: 0; bottom: 0; display: flex; flex-direction: column; z-index: 100; border-right: 1px solid #1e293b; overflow-y: auto; }
+    .sidebar-brand { padding: 20px 18px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #1e293b; background: #0b1120; }
+    .sidebar-brand .brand-icon { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .sidebar-brand .brand-text h2 { margin: 0; font-size: 15px; font-weight: 700; color: #fff; letter-spacing: -0.01em; line-height: 1.2; }
+    .sidebar-brand .brand-text span { font-size: 11px; color: #38bdf8; font-weight: 550; letter-spacing: 0.02em; }
+    .sidebar-nav { flex: 1; padding: 16px 12px; display: flex; flex-direction: column; gap: 3px; }
+    .nav-group-title { font-size: 10.5px; font-weight: 700; color: #64748b; letter-spacing: 0.06em; padding: 14px 10px 5px; text-transform: uppercase; }
+    .nav-group-title:first-child { padding-top: 2px; }
+    .nav-item { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 8px; color: #94a3b8; text-decoration: none; font-size: 13.5px; font-weight: 550; transition: all 0.15s ease; border: 1px solid transparent; }
+    .nav-item svg { stroke: #94a3b8; flex-shrink: 0; transition: stroke 0.15s ease; }
+    .nav-item:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+    .nav-item:hover svg { stroke: #fff; }
+    .nav-item.active { background: #2563eb; color: #fff; border-color: #3b82f6; font-weight: 600; box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35); }
+    .nav-item.active svg { stroke: #fff; }
+    .nav-item-external { color: #7dd3fc; }
+    .nav-item-external svg { stroke: #38bdf8; }
+    .sidebar-footer { padding: 14px 12px; border-top: 1px solid #1e293b; background: #0b1120; display: flex; flex-direction: column; gap: 10px; }
+    .sidebar-user { display: flex; align-items: center; gap: 9px; padding: 7px 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; }
+    .sidebar-user .status-indicator { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981; flex-shrink: 0; }
+    .sidebar-user .username { font-size: 12.5px; font-weight: 600; color: #f1f5f9; line-height: 1.2; }
+    .sidebar-user .user-role { font-size: 10.5px; color: #64748b; }
+    .sidebar-logout-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 7px; background: rgba(239, 68, 68, 0.12); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.25); padding: 8px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .sidebar-logout-btn:hover { background: rgba(239, 68, 68, 0.22); color: #fff; }
+
+    .app-main { flex: 1; margin-left: 250px; display: flex; flex-direction: column; min-width: 0; }
+    .top-header { background: #fff; border-bottom: 1px solid var(--border); padding: 16px 28px; display: flex; justify-content: space-between; align-items: center; gap: 16px; position: sticky; top: 0; z-index: 50; }
+    .top-header h1 { margin: 0; font-size: 20px; font-weight: 750; }
+    .top-header p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    main { max-width: 1380px; width: 100%; margin: 22px auto; padding: 0 24px 48px; }
+
+    .validator-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; align-items: start; }
+    @media (max-width: 1060px) { .validator-grid { grid-template-columns: 1fr; } }
+
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; box-shadow: 0 2px 8px rgba(15,23,42,0.03); }
+    .panel-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+    .panel-title { margin: 0; font-size: 15.5px; font-weight: 750; }
+
+    .schema-picker-row { display: grid; grid-template-columns: 0.75fr 1.25fr; gap: 10px; margin-bottom: 12px; }
+    @media (max-width: 700px) { .schema-picker-row { grid-template-columns: 1fr; } }
+    .field-label { display: block; font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 5px; }
+    .input, .select { width: 100%; height: 38px; padding: 0 11px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; background: #fff; color: #0f172a; outline: none; }
+    .input:focus, .select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,0.1); }
+
+    .editor-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    .btn { background: var(--primary); color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .btn:hover { background: var(--primary-hover); }
+    .btn:disabled { opacity: 0.6; cursor: wait; }
+    .btn-outline { background: #fff; color: #334155; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+    .btn-outline:hover { background: #f8fafc; }
+
+    .json-editor {
+      width: 100%;
+      min-height: 440px;
+      padding: 14px;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.55;
+      resize: vertical;
+      outline: none;
+      tab-size: 2;
+    }
+    .json-editor:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,0.2); }
+
+    .tab-bar { display: inline-flex; background: #e2e8f0; border-radius: 8px; padding: 2px; gap: 2px; }
+    .tab-btn { border: none; background: transparent; color: #475569; font-size: 12px; font-weight: 650; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+    .tab-btn.active { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgba(15,23,42,0.1); }
+
+    .result-banner { border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; border: 1px solid var(--border); }
+    .result-banner.ok { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+    .result-banner.bad { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+    .result-banner.neutral { background: #f8fafc; border-color: #e2e8f0; color: #475569; }
+    .result-banner h3 { margin: 0 0 4px; font-size: 15px; font-weight: 750; }
+    .result-banner p { margin: 0; font-size: 12.5px; }
+
+    .error-list { display: flex; flex-direction: column; gap: 8px; max-height: 410px; overflow-y: auto; }
+    .error-item { background: #fff; border: 1px solid #fecaca; border-left: 3px solid #dc2626; border-radius: 8px; padding: 10px 12px; }
+    .error-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 700; color: #0f172a; margin-bottom: 3px; word-break: break-all; }
+    .error-msg { font-size: 12.5px; color: #b91c1c; line-height: 1.4; }
+
+    .schema-pre {
+      background: #0f172a;
+      color: #cbd5e1;
+      border-radius: 10px;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+      max-height: 470px;
+      overflow: auto;
+      margin: 0;
+    }
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .badge.info { background: var(--info-bg); color: var(--info); }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <aside class="app-sidebar" id="appSidebar">
+      <div class="sidebar-brand">
+        <div class="brand-icon"><img src="/assets/chargezone-icon.png" alt="ChargeZone" style="width:36px;height:36px;object-fit:contain;"></div>
+        <div class="brand-text">
+          <h2>ChargeRoam</h2>
+          <span>OCPI 2.2.1 Roaming Simulator</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="nav-group-title">WORKSPACE</div>
+        <a href="/" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+            <polyline points="17 11 19 13 23 9"></polyline>
+          </svg>
+          <span>Handshakes</span>
+        </a>
+
+        <div class="nav-group-title">SIMULATOR ROLES</div>
+        <a href="/cpo" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          <span>CPO Dashboard</span>
+        </a>
+        <a href="/cpo-locations" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+            <circle cx="12" cy="10" r="3"></circle>
+          </svg>
+          <span>Location Builder</span>
+        </a>
+        <a href="/emsp" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="1" y="3" width="15" height="13"></rect>
+            <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
+            <circle cx="5.5" cy="18.5" r="2.5"></circle>
+            <circle cx="18.5" cy="18.5" r="2.5"></circle>
+          </svg>
+          <span>eMSP Dashboard</span>
+        </a>
+
+        <div class="nav-group-title">OBSERVABILITY &amp; API</div>
+        <a href="/logs" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <line x1="3" y1="6" x2="3.01" y2="6"></line>
+            <line x1="3" y1="12" x2="3.01" y2="12"></line>
+            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+          </svg>
+          <span>Traffic Logs</span>
+        </a>
+        <a href="/validator" class="nav-item active">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 11l3 3L22 4"></path>
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+          </svg>
+          <span>JSON Validator</span>
+        </a>
+        <a href="/docs" target="_blank" class="nav-item nav-item-external">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+          <span>Swagger Docs ↗</span>
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-user">
+          <span class="status-indicator"></span>
+          <div class="user-info">
+            <div class="username">Loading…</div>
+            <div class="user-role">Authenticated</div>
+          </div>
+        </div>
+        <button onclick="logout()" class="sidebar-logout-btn" title="Sign out">
+          <span>Sign Out</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="top-header">
+        <div>
+          <h1>✅ OCPI 2.2.1 JSON Schema Validator</h1>
+          <p>Paste any OCPI 2.2.1 request or response JSON and validate it against all 53 official OCPI 2.2.1 JSON schemas</p>
+        </div>
+        <span id="schemaCountBadge" class="badge info">Loading schemas…</span>
+      </header>
+
+      <main>
+        <div class="validator-grid">
+          <!-- Left: Schema Selection & JSON Editor -->
+          <section class="panel">
+            <div class="schema-picker-row">
+              <div>
+                <label class="field-label" for="schemaSearchInput">Filter Schemas</label>
+                <input type="text" id="schemaSearchInput" class="input" placeholder="e.g. location, cdr, command…" oninput="renderSchemaDropdown()">
+              </div>
+              <div>
+                <label class="field-label" for="schemaSelect">Select OCPI 2.2.1 Schema *</label>
+                <select id="schemaSelect" class="select" onchange="onSchemaChanged()"></select>
+              </div>
+            </div>
+
+            <div class="editor-toolbar">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn-outline" onclick="formatInputJson()">{ } Format JSON</button>
+                <button type="button" class="btn-outline" onclick="loadSampleForSelected()">📄 Load Sample</button>
+                <button type="button" class="btn-outline" onclick="clearEditor()">✕ Clear</button>
+              </div>
+              <button type="button" id="btnValidate" class="btn" onclick="runValidation()">✓ Validate JSON</button>
+            </div>
+
+            <textarea id="jsonInput" class="json-editor" spellcheck="false" placeholder='Paste your OCPI 2.2.1 JSON payload here (Ctrl/Cmd + Enter to validate)…'></textarea>
+            <div style="display:flex;justify-content:space-between;margin-top:6px;">
+              <span id="editorMeta" class="muted">0 chars</span>
+              <span class="muted">Shortcut: Ctrl / Cmd + Enter to validate</span>
+            </div>
+          </section>
+
+          <!-- Right: Results & Raw Schema Viewer -->
+          <section class="panel">
+            <div class="panel-header">
+              <div class="tab-bar">
+                <button type="button" id="tabResultBtn" class="tab-btn active" onclick="switchRightTab('result')">Validation Result</button>
+                <button type="button" id="tabSchemaBtn" class="tab-btn" onclick="switchRightTab('schema')">Inspect Schema</button>
+              </div>
+              <button type="button" id="btnCopySchema" class="btn-outline" style="display:none;" onclick="copyRawSchema()">📋 Copy Schema</button>
+            </div>
+
+            <div id="resultTabPane">
+              <div id="resultBanner" class="result-banner neutral">
+                <h3>Ready to validate</h3>
+                <p>Select an OCPI 2.2.1 schema, paste your JSON payload on the left, and click <strong>Validate JSON</strong>.</p>
+              </div>
+              <div id="errorList" class="error-list"></div>
+            </div>
+
+            <div id="schemaTabPane" style="display:none;">
+              <pre id="rawSchemaPre" class="schema-pre">Select a schema to inspect its Draft-07 JSON Schema definition…</pre>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/assets/nav-auth.js"></script>
+  <script>
+    let allSchemas = [];
+    let rawSchemaCache = new Map();
+
+    const SAMPLES = {
+      "ocpi.2_2_1.location.json": {
+        country_code: "IN",
+        party_id: "CZS",
+        id: "LOC-001",
+        publish: true,
+        name: "ChargeZone Hub",
+        address: "MG Road 12",
+        city: "Mumbai",
+        postal_code: "400001",
+        country: "IND",
+        coordinates: { latitude: "19.07600", longitude: "72.87770" },
+        evses: [
+          {
+            uid: "EVSE-001",
+            evse_id: "IN*CZS*E0001",
+            status: "AVAILABLE",
+            connectors: [
+              {
+                id: "1",
+                standard: "IEC_62196_T2",
+                format: "SOCKET",
+                power_type: "AC_3_PHASE",
+                max_voltage: 400,
+                max_amperage: 32,
+                last_updated: "2026-12-17T15:30:00Z"
+              }
+            ],
+            last_updated: "2026-12-17T15:30:00Z"
+          }
+        ],
+        time_zone: "Asia/Kolkata",
+        last_updated: "2026-12-17T15:30:00Z"
+      },
+      "ocpi.2_2_1.evse.partial.json": {
+        status: "CHARGING",
+        last_updated: "2026-12-17T15:35:00Z"
+      },
+      "ocpi.2_2_1.credentials.json": {
+        token: "sample-credentials-token-12345",
+        url: "https://example.com/ocpi/versions",
+        roles: [
+          {
+            role: "CPO",
+            business_details: { name: "ChargeRoam" },
+            party_id: "CZS",
+            country_code: "IN"
+          }
+        ]
+      },
+      "ocpi.2_2_1.commands.start_session.request.json": {
+        response_url: "https://emsp.example/ocpi/emsp/2.2.1/commands/START_SESSION/123",
+        token: {
+          country_code: "IN",
+          party_id: "MSP",
+          uid: "RFID-001",
+          type: "RFID",
+          contract_id: "IN-MSP-C001-1",
+          issuer: "Sample eMSP",
+          valid: true,
+          whitelist: "ALLOWED",
+          last_updated: "2026-12-17T15:00:00Z"
+        },
+        location_id: "LOC-001",
+        evse_uid: "EVSE-001"
+      },
+      "ocpi.2_2_1.commands.response.json": {
+        data: { result: "ACCEPTED", timeout: 30 },
+        status_code: 1000,
+        status_message: "Success",
+        timestamp: "2026-12-17T15:30:00Z"
+      },
+      "ocpi.2_2_1.tariff.json": {
+        country_code: "IN",
+        party_id: "CZS",
+        id: "TAR-001",
+        currency: "INR",
+        elements: [
+          {
+            price_components: [
+              { type: "ENERGY", price: 18.5, step_size: 1 }
+            ]
+          }
+        ],
+        last_updated: "2026-12-17T15:30:00Z"
+      },
+      "ocpi.error.json": {
+        status_code: 2001,
+        status_message: "Invalid or missing parameters",
+        timestamp: "2026-12-17T15:30:00Z"
+      }
+    };
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    async function logout() {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login";
+    }
+
+    function updateEditorMeta() {
+      const val = document.getElementById("jsonInput").value;
+      const lines = val ? val.split("\n").length : 0;
+      document.getElementById("editorMeta").textContent = `${val.length} chars · ${lines} line${lines === 1 ? "" : "s"}`;
+    }
+
+    async function loadSchemas() {
+      try {
+        const res = await fetch("/api/validator/schemas");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load schemas");
+        allSchemas = data.schemas || [];
+        document.getElementById("schemaCountBadge").textContent = `${allSchemas.length} OCPI 2.2.1 Schemas Loaded`;
+        renderSchemaDropdown("ocpi.2_2_1.location.json");
+      } catch (err) {
+        document.getElementById("schemaCountBadge").textContent = "Error loading schemas";
+      }
+    }
+
+    function renderSchemaDropdown(preferredVal) {
+      const sel = document.getElementById("schemaSelect");
+      const currentVal = preferredVal || sel.value;
+      const q = document.getElementById("schemaSearchInput").value.trim().toLowerCase();
+
+      const filtered = allSchemas.filter((s) =>
+        !q || s.name.toLowerCase().includes(q) || s.group.toLowerCase().includes(q) || s.label.toLowerCase().includes(q)
+      );
+
+      const byGroup = new Map();
+      for (const s of filtered) {
+        if (!byGroup.has(s.group)) byGroup.set(s.group, []);
+        byGroup.get(s.group).push(s);
+      }
+
+      if (!filtered.length) {
+        sel.innerHTML = `<option value="">No matching schemas</option>`;
+        return;
+      }
+
+      let html = "";
+      for (const [grp, items] of byGroup.entries()) {
+        html += `<optgroup label="${esc(grp)}">`;
+        for (const s of items) {
+          html += `<option value="${esc(s.name)}">${esc(s.name)}</option>`;
+        }
+        html += `</optgroup>`;
+      }
+      sel.innerHTML = html;
+      if (currentVal && filtered.some((s) => s.name === currentVal)) {
+        sel.value = currentVal;
+      }
+      onSchemaChanged();
+    }
+
+    function onSchemaChanged() {
+      const tabActive = document.getElementById("tabSchemaBtn").classList.contains("active");
+      if (tabActive) loadRawSchema();
+    }
+
+    function switchRightTab(tab) {
+      const isSchema = tab === "schema";
+      document.getElementById("tabResultBtn").classList.toggle("active", !isSchema);
+      document.getElementById("tabSchemaBtn").classList.toggle("active", isSchema);
+      document.getElementById("resultTabPane").style.display = isSchema ? "none" : "block";
+      document.getElementById("schemaTabPane").style.display = isSchema ? "block" : "none";
+      document.getElementById("btnCopySchema").style.display = isSchema ? "inline-flex" : "none";
+      if (isSchema) loadRawSchema();
+    }
+
+    async function loadRawSchema() {
+      const name = document.getElementById("schemaSelect").value;
+      const pre = document.getElementById("rawSchemaPre");
+      if (!name) {
+        pre.textContent = "No schema selected.";
+        return;
+      }
+      if (rawSchemaCache.has(name)) {
+        pre.textContent = rawSchemaCache.get(name);
+        return;
+      }
+      pre.textContent = "Loading schema definition…";
+      try {
+        const res = await fetch(`/api/validator/schemas/${encodeURIComponent(name)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Could not load schema");
+        const formatted = JSON.stringify(data.schema, null, 2);
+        rawSchemaCache.set(name, formatted);
+        pre.textContent = formatted;
+      } catch (err) {
+        pre.textContent = "Error: " + err.message;
+      }
+    }
+
+    async function copyRawSchema() {
+      const text = document.getElementById("rawSchemaPre").textContent;
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        const btn = document.getElementById("btnCopySchema");
+        btn.textContent = "✓ Copied";
+        setTimeout(() => { btn.textContent = "📋 Copy Schema"; }, 1800);
+      } catch (_) {}
+    }
+
+    function formatInputJson() {
+      const ta = document.getElementById("jsonInput");
+      if (!ta.value.trim()) return;
+      try {
+        ta.value = JSON.stringify(JSON.parse(ta.value), null, 2);
+        updateEditorMeta();
+      } catch (err) {
+        showValidationResult({ ok: false, schema: document.getElementById("schemaSelect").value, errors: [{ path: "$", message: "JSON syntax error: " + err.message }] });
+      }
+    }
+
+    function loadSampleForSelected() {
+      const name = document.getElementById("schemaSelect").value;
+      const sample = SAMPLES[name] || (name.endsWith(".response.json")
+        ? { data: {}, status_code: 1000, status_message: "Success", timestamp: new Date().toISOString().replace(/\.\d+Z$/, "Z") }
+        : {});
+      const ta = document.getElementById("jsonInput");
+      ta.value = JSON.stringify(sample, null, 2);
+      updateEditorMeta();
+    }
+
+    function clearEditor() {
+      document.getElementById("jsonInput").value = "";
+      updateEditorMeta();
+      document.getElementById("resultBanner").className = "result-banner neutral";
+      document.getElementById("resultBanner").innerHTML = `<h3>Ready to validate</h3><p>Paste a JSON payload and click <strong>Validate JSON</strong>.</p>`;
+      document.getElementById("errorList").innerHTML = "";
+    }
+
+    function showValidationResult(data) {
+      switchRightTab("result");
+      const banner = document.getElementById("resultBanner");
+      const list = document.getElementById("errorList");
+
+      if (data.ok) {
+        banner.className = "result-banner ok";
+        banner.innerHTML = `<h3>✓ Valid OCPI 2.2.1 JSON</h3><p>Payload fully matches <code>${esc(data.schema)}</code> with 0 schema errors.</p>`;
+        list.innerHTML = "";
+      } else {
+        const errs = data.errors || [];
+        banner.className = "result-banner bad";
+        banner.innerHTML = `<h3>✕ Validation Failed (${errs.length} error${errs.length === 1 ? "" : "s"})</h3><p>Checked against <code>${esc(data.schema)}</code>.</p>`;
+        list.innerHTML = errs.map((e) => `
+          <div class="error-item">
+            <div class="error-path">${esc(e.path || "$")}</div>
+            <div class="error-msg">${esc(e.message)}</div>
+          </div>
+        `).join("");
+      }
+    }
+
+    async function runValidation() {
+      const schemaName = document.getElementById("schemaSelect").value;
+      const payload = document.getElementById("jsonInput").value;
+      if (!schemaName) {
+        showValidationResult({ ok: false, schema: "—", errors: [{ path: "$", message: "Please select an OCPI 2.2.1 schema first." }] });
+        return;
+      }
+
+      const btn = document.getElementById("btnValidate");
+      btn.disabled = true;
+      btn.textContent = "Validating…";
+      try {
+        const res = await fetch("/api/validator/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ schemaName, payload }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Validation failed");
+        showValidationResult(data);
+      } catch (err) {
+        showValidationResult({ ok: false, schema: schemaName, errors: [{ path: "$", message: err.message }] });
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✓ Validate JSON";
+      }
+    }
+
+    document.getElementById("jsonInput").addEventListener("input", updateEditorMeta);
+    document.getElementById("jsonInput").addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        runValidation();
+      }
+    });
+
+    loadSchemas();
+  </script>
+</body>
+</html>
