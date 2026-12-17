@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User Activity · ChargeRoam</title>
+  <link rel="icon" type="image/png" href="/assets/chargezone-icon.png">
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --ok: #16a34a;
+      --ok-bg: #dcfce7;
+      --bad: #dc2626;
+      --bad-bg: #fee2e2;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --info: #1d4ed8;
+      --info-bg: #dbeafe;
+      --purple: #7c3aed;
+      --purple-bg: #ede9fe;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    .app-layout { display: flex; min-height: 100vh; }
+    .app-sidebar { width: 250px; background: #0f172a; color: #e2e8f0; position: fixed; top: 0; left: 0; bottom: 0; display: flex; flex-direction: column; z-index: 100; border-right: 1px solid #1e293b; overflow-y: auto; }
+    .sidebar-brand { padding: 20px 18px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #1e293b; background: #0b1120; }
+    .sidebar-brand .brand-icon { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .sidebar-brand .brand-text h2 { margin: 0; font-size: 15px; font-weight: 700; color: #fff; letter-spacing: -0.01em; line-height: 1.2; }
+    .sidebar-brand .brand-text span { font-size: 11px; color: #38bdf8; font-weight: 550; letter-spacing: 0.02em; }
+    .sidebar-nav { flex: 1; padding: 16px 12px; display: flex; flex-direction: column; gap: 3px; }
+    .nav-group-title { font-size: 10.5px; font-weight: 700; color: #64748b; letter-spacing: 0.06em; padding: 14px 10px 5px; text-transform: uppercase; }
+    .nav-group-title:first-child { padding-top: 2px; }
+    .nav-item { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 8px; color: #94a3b8; text-decoration: none; font-size: 13.5px; font-weight: 550; transition: all 0.15s ease; border: 1px solid transparent; }
+    .nav-item svg { stroke: #94a3b8; flex-shrink: 0; transition: stroke 0.15s ease; }
+    .nav-item:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+    .nav-item:hover svg { stroke: #fff; }
+    .nav-item.active { background: #2563eb; color: #fff; border-color: #3b82f6; font-weight: 600; box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35); }
+    .nav-item.active svg { stroke: #fff; }
+    .nav-item-external { color: #7dd3fc; }
+    .nav-item-external svg { stroke: #38bdf8; }
+    .sidebar-footer { padding: 14px 12px; border-top: 1px solid #1e293b; background: #0b1120; display: flex; flex-direction: column; gap: 10px; }
+    .sidebar-user { display: flex; align-items: center; gap: 9px; padding: 7px 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; }
+    .sidebar-user .status-indicator { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981; flex-shrink: 0; }
+    .sidebar-user .username { font-size: 12.5px; font-weight: 600; color: #f1f5f9; line-height: 1.2; }
+    .sidebar-user .user-role { font-size: 10.5px; color: #64748b; }
+    .sidebar-logout-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 7px; background: rgba(239, 68, 68, 0.12); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.25); padding: 8px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .sidebar-logout-btn:hover { background: rgba(239, 68, 68, 0.22); color: #fff; }
+
+    .app-main { flex: 1; margin-left: 250px; display: flex; flex-direction: column; min-width: 0; }
+    .top-header { background: #fff; border-bottom: 1px solid var(--border); padding: 16px 28px; display: flex; justify-content: space-between; align-items: center; gap: 16px; position: sticky; top: 0; z-index: 50; }
+    .top-header h1 { margin: 0; font-size: 20px; font-weight: 750; }
+    .top-header p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    main { max-width: 1320px; width: 100%; margin: 24px auto; padding: 0 24px 48px; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+    @media (max-width: 980px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+    .stat-label { font-size: 11.5px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: 0.03em; }
+    .stat-value { font-size: 26px; font-weight: 800; margin-top: 4px; color: var(--text); }
+    .stat-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(15,23,42,0.03); margin-bottom: 22px; }
+    .panel-header { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
+    .panel-title { margin: 0; font-size: 16.5px; font-weight: 750; }
+    .panel-subtitle { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+
+    .btn { background: var(--primary); color: #fff; border: none; border-radius: 8px; padding: 8px 15px; font-size: 13px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .btn:hover { background: var(--primary-hover); }
+    .btn-outline { background: #fff; color: #334155; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+    .btn-outline:hover { background: #f8fafc; }
+    .btn-danger { background: #fff; color: var(--bad); border: 1px solid #fecaca; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 650; cursor: pointer; }
+    .btn-danger:hover { background: #fef2f2; }
+
+    .filters-bar { display: grid; grid-template-columns: 1.2fr 1fr 0.9fr 1.6fr 0.9fr 0.9fr auto; gap: 10px; margin-bottom: 16px; align-items: end; }
+    @media (max-width: 1150px) { .filters-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .filter-field label { display: block; font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 4px; }
+    .filter-field select, .filter-field input { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12.5px; background: #fff; outline: none; }
+    .filter-field select:focus, .filter-field input:focus { border-color: var(--primary); }
+
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th { background: #f8fafc; text-align: left; padding: 10px 12px; font-size: 11px; color: #475569; text-transform: uppercase; letter-spacing: 0.03em; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    td { padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: #f8fafc; }
+
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.bad { background: var(--bad-bg); color: var(--bad); }
+    .badge.info { background: var(--info-bg); color: var(--info); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .badge.purple { background: var(--purple-bg); color: var(--purple); }
+    .badge.neutral { background: #e2e8f0; color: #334155; }
+
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11.5px; }
+    .muted { color: var(--muted); font-size: 11.5px; }
+    .empty-state { text-align: center; padding: 36px 20px; color: var(--muted); }
+
+    .pagination { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 12.5px; color: #475569; flex-wrap: wrap; gap: 10px; }
+    .pagination-controls { display: flex; align-items: center; gap: 8px; }
+
+    .banner { display: none; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; font-weight: 600; }
+    .banner.ok { background: var(--ok-bg); color: #166534; border: 1px solid #bbf7d0; }
+    .banner.bad { background: var(--bad-bg); color: #991b1b; border: 1px solid #fecaca; }
+
+    .modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: none; align-items: center; justify-content: center; z-index: 300; padding: 16px; }
+    .modal-box { background: #fff; border-radius: 14px; width: 100%; max-width: 620px; box-shadow: 0 20px 50px rgba(15,23,42,0.25); overflow: hidden; }
+    .modal-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .modal-body { padding: 18px 20px; max-height: 70vh; overflow-y: auto; }
+    .detail-pre { background: #0f172a; color: #e2e8f0; padding: 14px; border-radius: 8px; font-size: 12px; overflow-x: auto; margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; font-size: 12.5px; }
+    .detail-kv { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    .detail-kv .k { font-size: 10.5px; text-transform: uppercase; font-weight: 700; color: var(--muted); margin-bottom: 2px; }
+    .detail-kv .v { font-weight: 600; word-break: break-word; }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <aside class="app-sidebar" id="appSidebar">
+      <div class="sidebar-brand">
+        <div class="brand-icon"><img src="/assets/chargezone-icon.png" alt="ChargeZone" style="width:36px;height:36px;object-fit:contain;"></div>
+        <div class="brand-text">
+          <h2>ChargeRoam</h2>
+          <span>OCPI 2.2.1 Roaming Simulator</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="nav-group-title">WORKSPACE</div>
+        <a href="/" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+            <polyline points="17 11 19 13 23 9"></polyline>
+          </svg>
+          <span>Handshakes</span>
+        </a>
+
+        <div class="nav-group-title">SIMULATOR ROLES</div>
+        <a href="/cpo" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          <span>CPO Dashboard</span>
+        </a>
+        <a href="/cpo-locations" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+            <circle cx="12" cy="10" r="3"></circle>
+          </svg>
+          <span>Location Builder</span>
+        </a>
+        <a href="/emsp" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="1" y="3" width="15" height="13"></rect>
+            <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
+            <circle cx="5.5" cy="18.5" r="2.5"></circle>
+            <circle cx="18.5" cy="18.5" r="2.5"></circle>
+          </svg>
+          <span>eMSP Dashboard</span>
+        </a>
+
+        <div class="nav-group-title">OBSERVABILITY &amp; API</div>
+        <a href="/logs" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <line x1="3" y1="6" x2="3.01" y2="6"></line>
+            <line x1="3" y1="12" x2="3.01" y2="12"></line>
+            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+          </svg>
+          <span>Traffic Logs</span>
+        </a>
+        <a href="/docs" target="_blank" class="nav-item nav-item-external">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+          <span>Swagger Docs ↗</span>
+        </a>
+
+        <div class="nav-group-title" data-admin-only="true">ADMINISTRATION</div>
+        <a href="/users" class="nav-item" data-admin-only="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          <span>User Management</span>
+        </a>
+        <a href="/activity" class="nav-item active" data-admin-only="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>User Activity</span>
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-user">
+          <span class="status-indicator"></span>
+          <div class="user-info">
+            <div class="username">Super Admin</div>
+            <div class="user-role">Authenticated Admin</div>
+          </div>
+        </div>
+        <button onclick="logout()" class="sidebar-logout-btn" title="Sign out">
+          <span>Sign Out</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="top-header">
+        <div>
+          <h1>📊 User Activity &amp; Audit Trail</h1>
+          <p>Track user logins, newly added handshakes &amp; CPO locations, and every change action (retained for 7 days via the daily cleanup scheduler)</p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn-outline" onclick="refreshAll()">🔄 Refresh</button>
+          <button class="btn-danger" onclick="clearOldActivity()">🗑 Clear Logs</button>
+        </div>
+      </header>
+
+      <main>
+        <div id="statusBanner" class="banner"></div>
+
+        <!-- KPI Stats -->
+        <section class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Total Tracked Events</div>
+            <div class="stat-value" id="statTotalEvents">0</div>
+            <div class="stat-sub" id="statHsLocSub">0 handshakes · 0 locations added</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Logins Today</div>
+            <div class="stat-value" style="color: var(--ok);" id="statLoginsToday">0</div>
+            <div class="stat-sub">Successful sign-ins today</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Change Actions Today</div>
+            <div class="stat-value" style="color: var(--primary);" id="statChangesToday">0</div>
+            <div class="stat-sub">Creates, updates, pushes &amp; deletes</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Active Users Today</div>
+            <div class="stat-value" style="color: var(--purple);" id="statActiveUsersToday">0</div>
+            <div class="stat-sub">Unique accounts with activity</div>
+          </div>
+        </section>
+
+        <!-- Per-User Activity Overview -->
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">👤 Per-User Activity Overview</h2>
+              <div class="panel-subtitle">Quickly check whether each user has logged in, added handshakes or locations, and performed any change actions</div>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Login Status</th>
+                  <th>Handshakes</th>
+                  <th>CPO Locations</th>
+                  <th>Change Actions</th>
+                  <th>Last Activity</th>
+                  <th style="text-align:right;">Feed</th>
+                </tr>
+              </thead>
+              <tbody id="summaryTableBody">
+                <tr><td colspan="7" class="empty-state">Loading user summary…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Detailed Activity Feed -->
+        <section class="panel" id="feedSection">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">📜 Activity Audit Feed</h2>
+              <div class="panel-subtitle">Real-time chronological log of logins, handshakes, location edits, commands, and admin changes</div>
+            </div>
+            <span id="feedCountBadge" class="badge neutral">0 events</span>
+          </div>
+
+          <div class="filters-bar">
+            <div class="filter-field">
+              <label for="fUser">User</label>
+              <select id="fUser" onchange="applyFilters()">
+                <option value="ALL">All Users</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="fCategory">Category</label>
+              <select id="fCategory" onchange="applyFilters()">
+                <option value="ALL">All Categories</option>
+                <option value="AUTH">Auth (Login / Logout)</option>
+                <option value="HANDSHAKE">Handshakes</option>
+                <option value="LOCATION">CPO Locations</option>
+                <option value="CPO">CPO Operations</option>
+                <option value="EMSP">eMSP Operations</option>
+                <option value="SIMULATION">Simulation</option>
+                <option value="BUGS">Bug Reports</option>
+                <option value="ADMIN">Admin</option>
+                <option value="LOGS">Logs</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="fSuccess">Outcome</label>
+              <select id="fSuccess" onchange="applyFilters()">
+                <option value="ALL">All</option>
+                <option value="true">Success</option>
+                <option value="false">Failed</option>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="fSearch">Search</label>
+              <input type="text" id="fSearch" placeholder="Username, summary, target, path…" onkeydown="if(event.key==='Enter') applyFilters()">
+            </div>
+            <div class="filter-field">
+              <label for="fDateFrom">From</label>
+              <input type="date" id="fDateFrom" onchange="applyFilters()">
+            </div>
+            <div class="filter-field">
+              <label for="fDateTo">To</label>
+              <input type="date" id="fDateTo" onchange="applyFilters()">
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn" onclick="applyFilters()">Filter</button>
+              <button class="btn-outline" onclick="resetFilters()">Reset</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>User</th>
+                  <th>Category</th>
+                  <th>Action</th>
+                  <th>Summary</th>
+                  <th>Status</th>
+                  <th>IP</th>
+                  <th style="text-align:right;">Details</th>
+                </tr>
+              </thead>
+              <tbody id="activityTableBody">
+                <tr><td colspan="8" class="empty-state">Loading activity feed…</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="pagination">
+            <div id="paginationInfo">Showing 0 of 0</div>
+            <div class="pagination-controls">
+              <button class="btn-outline" id="btnPrevPage" onclick="changePage(-1)">← Prev</button>
+              <span id="pageIndicator" style="font-weight:650;">Page 1 / 1</span>
+              <button class="btn-outline" id="btnNextPage" onclick="changePage(1)">Next →</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Activity Detail Modal -->
+  <div id="detailModal" class="modal-overlay" onclick="if(event.target===this) closeDetailModal()">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="detailModalTitle" style="margin:0;font-size:15.5px;font-weight:750;">Activity Details</h3>
+        <button class="btn-outline" onclick="closeDetailModal()">✕</button>
+      </div>
+      <div class="modal-body" id="detailModalBody"></div>
+    </div>
+  </div>
+
+  <script src="/assets/nav-auth.js"></script>
+  <script>
+    let currentPage = 1;
+    let totalPages = 1;
+    let activitiesCache = [];
+    let usersLoaded = false;
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return "—";
+      return d.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+    }
+
+    function showBanner(type, msg) {
+      const b = document.getElementById("statusBanner");
+      b.className = "banner " + (type === "ok" ? "ok" : "bad");
+      b.textContent = msg;
+      b.style.display = "block";
+      setTimeout(() => { b.style.display = "none"; }, 5000);
+    }
+
+    function categoryBadgeClass(cat) {
+      switch (cat) {
+        case "AUTH": return "purple";
+        case "HANDSHAKE": return "info";
+        case "LOCATION": return "ok";
+        case "CPO":
+        case "EMSP": return "warn";
+        case "BUGS": return "bad";
+        case "ADMIN": return "neutral";
+        default: return "neutral";
+      }
+    }
+
+    async function logout() {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login";
+    }
+
+    async function loadSummary() {
+      const tbody = document.getElementById("summaryTableBody");
+      try {
+        const res = await fetch("/api/admin/activity/summary");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load summary");
+        const rows = data.summaries || [];
+
+        if (!rows.length) {
+          tbody.innerHTML = `<tr><td colspan="7" class="empty-state">No users found.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = rows.map((u) => {
+          const roleBadge = u.role === "SUPER_ADMIN"
+            ? `<span class="badge info">SUPER ADMIN</span>`
+            : (u.isActive ? `<span class="badge neutral">USER</span>` : `<span class="badge bad">SUSPENDED</span>`);
+
+          const loginCell = u.hasLoggedIn
+            ? `<div><span class="badge ok">● Logged In</span> <span class="muted">(${u.loginCount}x)</span></div><div class="muted" style="margin-top:3px;">Last: ${esc(fmtDate(u.lastLoginAt))}</div>`
+            : `<span class="badge neutral">Never Logged In</span>`;
+
+          const hsCell = `<strong>${u.handshakesCount}</strong> total${u.handshakesAddedEvents > 0 ? ` <span class="badge info">+${u.handshakesAddedEvents} logged</span>` : ""}`;
+          const locCell = `<strong>${u.locationsCount}</strong> total${u.locationsAddedEvents > 0 ? ` <span class="badge ok">+${u.locationsAddedEvents} logged</span>` : ""}`;
+          const changesCell = u.totalChangeActions > 0
+            ? `<span class="badge warn">${u.totalChangeActions} actions</span>`
+            : `<span class="muted">0</span>`;
+
+          const lastActCell = u.lastActivityAt
+            ? `<div style="max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(u.lastActivitySummary)}">${esc(u.lastActivitySummary)}</div><div class="muted">${esc(fmtDate(u.lastActivityAt))}</div>`
+            : `<span class="muted">No activity yet</span>`;
+
+          return `<tr>
+            <td>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <strong>${esc(u.displayName)}</strong> ${roleBadge}
+              </div>
+              <div class="muted mono">@${esc(u.username)}</div>
+            </td>
+            <td>${loginCell}</td>
+            <td>${hsCell}</td>
+            <td>${locCell}</td>
+            <td>${changesCell}</td>
+            <td>${lastActCell}</td>
+            <td style="text-align:right;">
+              <button class="btn-outline" onclick="filterByUser('${esc(u.userId)}')">View Feed →</button>
+            </td>
+          </tr>`;
+        }).join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" class="empty-state" style="color:var(--bad);">${esc(err.message)}</td></tr>`;
+      }
+    }
+
+    async function loadActivities() {
+      const tbody = document.getElementById("activityTableBody");
+      const params = new URLSearchParams({
+        page: String(currentPage),
+        limit: "25",
+      });
+
+      const userId = document.getElementById("fUser").value;
+      const category = document.getElementById("fCategory").value;
+      const success = document.getElementById("fSuccess").value;
+      const search = document.getElementById("fSearch").value.trim();
+      const dateFrom = document.getElementById("fDateFrom").value;
+      const dateTo = document.getElementById("fDateTo").value;
+
+      if (userId && userId !== "ALL") params.set("userId", userId);
+      if (category && category !== "ALL") params.set("category", category);
+      if (success && success !== "ALL") params.set("success", success);
+      if (search) params.set("search", search);
+      if (dateFrom) params.set("dateFrom", dateFrom);
+      if (dateTo) params.set("dateTo", dateTo);
+
+      try {
+        const res = await fetch("/api/admin/activity?" + params.toString());
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load activity feed");
+
+        activitiesCache = data.activities || [];
+        totalPages = data.totalPages || 1;
+        const stats = data.stats || {};
+
+        document.getElementById("statTotalEvents").textContent = stats.totalEvents ?? 0;
+        document.getElementById("statHsLocSub").textContent = `${stats.handshakesAdded ?? 0} handshakes · ${stats.locationsAdded ?? 0} locations added`;
+        document.getElementById("statLoginsToday").textContent = stats.loginsToday ?? 0;
+        document.getElementById("statChangesToday").textContent = stats.changesToday ?? 0;
+        document.getElementById("statActiveUsersToday").textContent = stats.activeUsersToday ?? 0;
+        document.getElementById("feedCountBadge").textContent = `${data.total ?? 0} event${(data.total ?? 0) === 1 ? "" : "s"}`;
+
+        if (!usersLoaded && Array.isArray(data.users)) {
+          const sel = document.getElementById("fUser");
+          const prev = sel.value;
+          sel.innerHTML = `<option value="ALL">All Users</option>` + data.users.map((u) =>
+            `<option value="${esc(u.id)}">${esc(u.displayName)} (@${esc(u.username)})</option>`
+          ).join("");
+          sel.value = prev || "ALL";
+          usersLoaded = true;
+        }
+
+        const startIdx = data.total ? (currentPage - 1) * (data.limit || 25) + 1 : 0;
+        const endIdx = Math.min(data.total || 0, currentPage * (data.limit || 25));
+        document.getElementById("paginationInfo").textContent = `Showing ${startIdx}–${endIdx} of ${data.total || 0}`;
+        document.getElementById("pageIndicator").textContent = `Page ${currentPage} / ${totalPages}`;
+        document.getElementById("btnPrevPage").disabled = currentPage <= 1;
+        document.getElementById("btnNextPage").disabled = currentPage >= totalPages;
+
+        if (!activitiesCache.length) {
+          tbody.innerHTML = `<tr><td colspan="8" class="empty-state">No activity events match the current filters.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = activitiesCache.map((a, idx) => {
+          const catClass = categoryBadgeClass(a.category);
+          const statusBadge = a.success
+            ? `<span class="badge ok">${a.statusCode || 200} OK</span>`
+            : `<span class="badge bad">${a.statusCode || 400} ERR</span>`;
+          return `<tr>
+            <td class="mono" style="white-space:nowrap;">${esc(fmtDate(a.createdAt))}</td>
+            <td>
+              <strong>${esc(a.displayName)}</strong>
+              <div class="muted mono">@${esc(a.username)}</div>
+            </td>
+            <td><span class="badge ${catClass}">${esc(a.category)}</span></td>
+            <td class="mono" style="font-weight:650;">${esc(a.action)}</td>
+            <td>
+              <div>${esc(a.summary)}</div>
+              <div class="muted mono">${esc(a.method)} ${esc(a.path)}</div>
+            </td>
+            <td>${statusBadge}</td>
+            <td class="mono muted">${esc(a.ipAddress || "—")}</td>
+            <td style="text-align:right;">
+              <button class="btn-outline" onclick="openDetailModal(${idx})">Inspect</button>
+            </td>
+          </tr>`;
+        }).join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="8" class="empty-state" style="color:var(--bad);">${esc(err.message)}</td></tr>`;
+      }
+    }
+
+    function filterByUser(uid) {
+      document.getElementById("fUser").value = uid;
+      currentPage = 1;
+      loadActivities();
+      document.getElementById("feedSection").scrollIntoView({ behavior: "smooth" });
+    }
+
+    function applyFilters() {
+      currentPage = 1;
+      loadActivities();
+    }
+
+    function resetFilters() {
+      document.getElementById("fUser").value = "ALL";
+      document.getElementById("fCategory").value = "ALL";
+      document.getElementById("fSuccess").value = "ALL";
+      document.getElementById("fSearch").value = "";
+      document.getElementById("fDateFrom").value = "";
+      document.getElementById("fDateTo").value = "";
+      currentPage = 1;
+      loadActivities();
+    }
+
+    function changePage(delta) {
+      const next = currentPage + delta;
+      if (next < 1 || next > totalPages) return;
+      currentPage = next;
+      loadActivities();
+    }
+
+    function openDetailModal(idx) {
+      const a = activitiesCache[idx];
+      if (!a) return;
+      document.getElementById("detailModalTitle").textContent = `${a.category} · ${a.action}`;
+      const body = document.getElementById("detailModalBody");
+      body.innerHTML = `
+        <div class="detail-grid">
+          <div class="detail-kv"><div class="k">User</div><div class="v">${esc(a.displayName)} (@${esc(a.username)})</div></div>
+          <div class="detail-kv"><div class="k">Timestamp</div><div class="v">${esc(fmtDate(a.createdAt))}</div></div>
+          <div class="detail-kv"><div class="k">Endpoint</div><div class="v mono">${esc(a.method)} ${esc(a.path)}</div></div>
+          <div class="detail-kv"><div class="k">HTTP Status / IP</div><div class="v">${a.statusCode} · ${esc(a.ipAddress || "—")}</div></div>
+          <div class="detail-kv" style="grid-column:1/-1;"><div class="k">Summary</div><div class="v">${esc(a.summary)}</div></div>
+          ${a.userAgent ? `<div class="detail-kv" style="grid-column:1/-1;"><div class="k">User Agent</div><div class="v mono" style="font-size:11px;">${esc(a.userAgent)}</div></div>` : ""}
+        </div>
+        <div style="font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:6px;">Captured Details (Sanitized)</div>
+        <pre class="detail-pre">${esc(JSON.stringify(a.details || {}, null, 2))}</pre>
+      `;
+      document.getElementById("detailModal").style.display = "flex";
+    }
+
+    function closeDetailModal() {
+      document.getElementById("detailModal").style.display = "none";
+    }
+
+    async function clearOldActivity() {
+      if (!confirm("Clear all recorded user activity logs? This cannot be undone.")) return;
+      try {
+        const res = await fetch("/api/admin/activity", { method: "DELETE" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to clear activity logs");
+        showBanner("ok", data.message || "Activity logs cleared.");
+        refreshAll();
+      } catch (err) {
+        showBanner("bad", err.message);
+      }
+    }
+
+    function refreshAll() {
+      loadSummary();
+      loadActivities();
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>

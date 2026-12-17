@@ -67,7 +67,7 @@
       sidebarNav.appendChild(bugLink);
     }
 
-    // 2b. Inject User Management nav item for Super Admin if not already present
+    // 2b. Inject User Management & User Activity nav items for Super Admin if not already present
     if (sidebarNav && user.isSuperAdmin && !sidebarNav.querySelector('a[href="/users"]')) {
       const grp = document.createElement("div");
       grp.className = "nav-group-title";
@@ -82,6 +82,22 @@
         `User Management`;
       sidebarNav.appendChild(grp);
       sidebarNav.appendChild(link);
+    }
+
+    if (sidebarNav && user.isSuperAdmin && !sidebarNav.querySelector('a[href="/activity"]')) {
+      const actLink = document.createElement("a");
+      actLink.href = "/activity";
+      actLink.className = "nav-item" + (window.location.pathname === "/activity" || window.location.pathname === "/activity.html" ? " active" : "");
+      actLink.innerHTML =
+        `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+        `<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>` +
+        `<span>User Activity</span>`;
+      const usersNav = sidebarNav.querySelector('a[href="/users"]');
+      if (usersNav && usersNav.parentNode) {
+        usersNav.insertAdjacentElement("afterend", actLink);
+      } else {
+        sidebarNav.appendChild(actLink);
+      }
     }
 
     // 3. Hide restricted sidebar links for normal users

@@ -335,7 +335,7 @@ function clearSessionCookie(res) {
  */
 function getRequiredPageForPath(pathname) {
   const p = String(pathname || "").toLowerCase();
-  if (p === "/users" || p === "/users.html") return "SUPER_ADMIN_ONLY";
+  if (p === "/users" || p === "/users.html" || p === "/activity" || p === "/activity.html") return "SUPER_ADMIN_ONLY";
   if (p === "/" || p === "/index.html") return "handshakes";
   if (p === "/cpo" || p === "/cpo.html") return "cpo";
   if (p === "/cpo-locations" || p === "/cpo-locations.html" || p === "/location-builder") return "cpo-locations";
@@ -350,7 +350,7 @@ function getRequiredPageForPath(pathname) {
  */
 function getRequiredPagesForApi(pathname) {
   const p = String(pathname || "").toLowerCase();
-  if (p.startsWith("/api/admin/users") || p.startsWith("/api/admin/retention")) return ["SUPER_ADMIN_ONLY"];
+  if (p.startsWith("/api/admin/users") || p.startsWith("/api/admin/retention") || p.startsWith("/api/admin/activity")) return ["SUPER_ADMIN_ONLY"];
   if (p.startsWith("/api/emsp/")) return ["emsp"];
   if (p.startsWith("/api/cpo/locations")) return ["cpo-locations", "cpo"];
   if (p.startsWith("/api/cpo/") || p.startsWith("/api/simulation/")) return ["cpo", "cpo-locations"];

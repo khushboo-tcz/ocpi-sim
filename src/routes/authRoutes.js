@@ -8,6 +8,7 @@ const {
   resolveSessionUser,
   getFirstAllowedRoute,
 } = require("../services/authService");
+const { recordUserActivity } = require("../services/userActivityService");
 
 /**
  * POST /api/auth/login
@@ -26,6 +27,22 @@ router.post("/login", async (req, res) => {
   try {
     const result = await authenticateUser(username, password);
     if (!result.ok) {
+      recordUserActivity({
+        userId: "ANONYMOUS",
+        username: String(username).trim().toLowerCase(),
+        displayName: String(username).trim(),
+        role: "UNKNOWN",
+        category: "AUTH",
+        action: "LOGIN_FAILED",
+        summary: `Failed login attempt for "${String(username).trim()}"`,
+        method: "POST",
+        path: "/api/auth/login",
+        statusCode: 401,
+        success: false,
+        targetName: String(username).trim(),
+        details: { reason: result.error || "Invalid credentials" },
+        req,
+      }).catch(() => {});
       return res.status(401).json({
         success: false,
         error: result.error || "Invalid User ID or Password.",
@@ -34,6 +51,21 @@ router.post("/login", async (req, res) => {
 
     const token = createSessionToken(result.user);
     setSessionCookie(res, token);
+
+    recordUserActivity({
+      user: result.user,
+      category: "AUTH",
+      action: "LOGIN",
+      summary: `${result.user.displayName || result.user.username} logged in`,
+      method: "POST",
+      path: "/api/auth/login",
+      statusCode: 200,
+      success: true,
+      targetId: result.user.id,
+      targetName: result.user.username,
+      details: { role: result.user.role },
+      req,
+    }).catch(() => {});
 
     return res.json({
       success: true,
@@ -54,7 +86,27 @@ router.post("/login", async (req, res) => {
 /**
  * POST /api/auth/logout
  */
-router.post("/logout", (req, res) => {
+router.post("/logout", async (req, res) => {
+  try {
+    const user = await resolveSessionUser(req);
+    if (user) {
+      recordUserActivity({
+        user,
+        category: "AUTH",
+        action: "LOGOUT",
+        summary: `${user.displayName || user.username} signed out`,
+        method: "POST",
+        path: "/api/auth/logout",
+        statusCode: 200,
+        success: true,
+        targetId: user.id,
+        targetName: user.username,
+        req,
+      }).catch(() => {});
+    }
+  } catch {
+    // ignore resolution errors on logout
+  }
   clearSessionCookie(res);
   return res.json({
     success: true,

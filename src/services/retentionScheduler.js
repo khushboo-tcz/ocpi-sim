@@ -13,7 +13,9 @@ const OcpiEmspCdr = require("../models/OcpiEmspCdr");
 const OcpiConnectionProfile = require("../models/OcpiConnectionProfile");
 const OcpiEndpoint = require("../models/OcpiEndpoint");
 const OcpiVersion = require("../models/OcpiVersion");
+const UserActivity = require("../models/UserActivity");
 const { clearMemoryLogs } = require("./logger");
+const { clearMemoryActivities } = require("./userActivityService");
 
 let schedulerTimer = null;
 let isRunningCleanup = false;
@@ -119,10 +121,12 @@ async function runRetentionCleanup({ trigger = "SCHEDULED", overrideMode = null,
       : null;
 
     const logFilter = cutoffDate ? { timestamp: { $lt: cutoffDate } } : {};
+    const activityFilter = cutoffDate ? { createdAt: { $lt: cutoffDate } } : {};
     const docFilter = cutoffDate ? { updatedAt: { $lt: cutoffDate } } : {};
 
     const deleted = {
       apiLogs: 0,
+      userActivities: 0,
       cpoSessions: 0,
       cpoCdrs: 0,
       cpoLocations: 0,
@@ -135,11 +139,16 @@ async function runRetentionCleanup({ trigger = "SCHEDULED", overrideMode = null,
       handshakes: 0,
     };
 
-    // Always clean traffic logs in LOGS_ONLY and ALL_DATA modes
-    const logRes = await OcpiApiLog.deleteMany(logFilter);
+    // Always clean traffic logs & user activity logs in LOGS_ONLY and ALL_DATA modes
+    const [logRes, activityRes] = await Promise.all([
+      OcpiApiLog.deleteMany(logFilter),
+      UserActivity.deleteMany(activityFilter),
+    ]);
     deleted.apiLogs = logRes.deletedCount || 0;
+    deleted.userActivities = activityRes.deletedCount || 0;
     if (!cutoffDate) {
       clearMemoryLogs();
+      clearMemoryActivities();
     }
 
     if (effectiveMode === "ALL_DATA") {
