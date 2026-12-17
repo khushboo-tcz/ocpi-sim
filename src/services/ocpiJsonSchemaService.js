@@ -1,16 +1,29 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const Ajv = require("ajv");
-const addFormats = require("ajv-formats");
+
+let Ajv = null;
+let addFormats = null;
+let ajvLoadError = null;
+try {
+  Ajv = require("ajv");
+  addFormats = require("ajv-formats");
+} catch (err) {
+  ajvLoadError = err.message;
+  console.warn("[OcpiJsonSchema] ajv / ajv-formats not installed yet (run `npm install`). Schema validation API will report unavailable without crashing the server.");
+}
 
 const SCHEMA_DIR = path.join(__dirname, "..", "schemas", "ocpi");
 
-const ajv = new Ajv({
-  allErrors: true,
-  strict: false,
-  allowUnionTypes: true,
-});
-addFormats(ajv);
+const ajv = Ajv
+  ? new Ajv({
+      allErrors: true,
+      strict: false,
+      allowUnionTypes: true,
+    })
+  : null;
+if (ajv && addFormats) {
+  addFormats(ajv);
+}
 
 const compiledValidators = new Map();
 const rawSchemas = new Map();
@@ -20,7 +33,7 @@ let loadedCount = 0;
  * Pre-load and compile all 53 ocpi.2_2_1.*.json schemas + ocpi.error.json once.
  */
 function ensureSchemasLoaded() {
-  if (loadedCount > 0) return;
+  if (loadedCount > 0 || !ajv) return;
   if (!fs.existsSync(SCHEMA_DIR)) {
     console.warn("[OcpiJsonSchema] Schema directory not found:", SCHEMA_DIR);
     return;
@@ -61,6 +74,13 @@ function getRawSchema(schemaName) {
 }
 
 function validateAgainstSchema(schemaName, payload) {
+  if (!ajv) {
+    return {
+      ok: false,
+      schema: String(schemaName || ""),
+      errors: [{ path: "$", message: `Ajv is not installed on this server (${ajvLoadError || "missing dependency"}). Run 'npm install' and restart.` }],
+    };
+  }
   ensureSchemasLoaded();
   const key = String(schemaName || "").trim();
   if (!compiledValidators.has(key)) {
