@@ -6,6 +6,120 @@
  * - Injects the "User Management" link for Super Admin
  * - Exposes window.currentSimUser for quota badges on pages
  */
+(function initDashboardThemeSync() {
+  const STORAGE_KEY = "chargeroam_theme";
+  const mql = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+
+  if (!document.querySelector('link[href="/assets/dark-theme.css"]')) {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "/assets/dark-theme.css";
+    document.head.appendChild(link);
+  }
+
+  function getSavedPref() {
+    try {
+      const v = localStorage.getItem(STORAGE_KEY);
+      if (v === "light" || v === "dark") return v;
+    } catch (_) {}
+    return "system";
+  }
+
+  function resolveEffective(pref) {
+    if (pref === "light" || pref === "dark") return pref;
+    return mql && mql.matches ? "light" : "dark";
+  }
+
+  function renderThemeButton(btn, effective) {
+    if (!btn) return;
+    const isLight = effective === "light";
+    btn.title = isLight ? "Switch to Dark Mode" : "Switch to Light Mode";
+    btn.innerHTML = isLight
+      ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg><span>Dark</span>`
+      : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg><span>Light</span>`;
+  }
+
+  function applyTheme(pref) {
+    const effective = resolveEffective(pref);
+    document.documentElement.setAttribute("data-theme", effective);
+    document.querySelectorAll("[data-dashboard-theme-toggle]").forEach((btn) => renderThemeButton(btn, effective));
+    return effective;
+  }
+
+  function toggleTheme() {
+    const cur = document.documentElement.getAttribute("data-theme") || resolveEffective(getSavedPref());
+    const next = cur === "light" ? "dark" : "light";
+    try { localStorage.setItem(STORAGE_KEY, next); } catch (_) {}
+    applyTheme(next);
+  }
+
+  function ensureTopAccountBar() {
+    const header = document.querySelector("header.top-header");
+    if (!header) return null;
+    let bar = header.querySelector("#topHeaderAccountBar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "topHeaderAccountBar";
+      bar.className = "top-header-account-bar";
+
+      const themeBtn = document.createElement("button");
+      themeBtn.type = "button";
+      themeBtn.className = "top-theme-btn";
+      themeBtn.setAttribute("data-dashboard-theme-toggle", "true");
+      themeBtn.addEventListener("click", toggleTheme);
+      renderThemeButton(themeBtn, applyTheme(getSavedPref()));
+      bar.appendChild(themeBtn);
+
+      const userPill = document.createElement("div");
+      userPill.id = "topHeaderUserPill";
+      userPill.className = "top-user-pill";
+      userPill.innerHTML = `<span class="top-status-dot"></span><span class="top-user-name">…</span>`;
+      bar.appendChild(userPill);
+
+      const logoutBtn = document.createElement("button");
+      logoutBtn.type = "button";
+      logoutBtn.className = "top-logout-btn";
+      logoutBtn.title = "Sign out";
+      logoutBtn.innerHTML =
+        `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+        `<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>` +
+        `<polyline points="16 17 21 12 16 7"></polyline>` +
+        `<line x1="21" y1="12" x2="9" y2="12"></line></svg>` +
+        `<span>Sign Out</span>`;
+      logoutBtn.addEventListener("click", async () => {
+        try {
+          await fetch("/api/auth/logout", { method: "POST" });
+        } catch (_) {}
+        window.location.href = "/login";
+      });
+      bar.appendChild(logoutBtn);
+
+      header.appendChild(bar);
+    }
+    return bar;
+  }
+
+  applyTheme(getSavedPref());
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", ensureTopAccountBar);
+  } else {
+    ensureTopAccountBar();
+  }
+
+  if (mql) {
+    const onSys = () => { if (getSavedPref() === "system") applyTheme("system"); };
+    if (typeof mql.addEventListener === "function") mql.addEventListener("change", onSys);
+    else if (typeof mql.addListener === "function") mql.addListener(onSys);
+  }
+
+  window.ChargeRoamTheme = {
+    applyTheme,
+    toggleTheme,
+    ensureTopAccountBar,
+    getEffectiveTheme: () => document.documentElement.getAttribute("data-theme") || resolveEffective(getSavedPref()),
+  };
+})();
+
 (async function initChargeRoamNavAuth() {
   try {
     const res = await fetch("/api/auth/me");
@@ -20,7 +134,22 @@
     const sidebarNav = document.querySelector(".sidebar-nav");
     const sidebarFooter = document.querySelector(".sidebar-footer");
 
-    // 1. Update existing .sidebar-user or add a clean user badge above Sign Out button
+    // 1. Update top-right header account bar with logged-in user identity
+    if (window.ChargeRoamTheme && typeof window.ChargeRoamTheme.ensureTopAccountBar === "function") {
+      window.ChargeRoamTheme.ensureTopAccountBar();
+    }
+    const topUserPill = document.getElementById("topHeaderUserPill");
+    if (topUserPill) {
+      const roleBadge = user.isSuperAdmin
+        ? `<span class="top-role-tag">SUPER ADMIN</span>`
+        : `<span class="top-role-tag user-role-tag">@${escapeHtmlSimple(user.username)}</span>`;
+      topUserPill.innerHTML =
+        `<span class="top-status-dot"></span>` +
+        `<span class="top-user-name">${escapeHtmlSimple(user.displayName || user.username)}</span>` +
+        roleBadge;
+    }
+
+    // 1b. Keep existing .sidebar-user updated in DOM for any legacy page script references
     if (sidebarFooter) {
       const existingUserBox = sidebarFooter.querySelector(".sidebar-user");
       if (existingUserBox) {

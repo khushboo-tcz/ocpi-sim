@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="/assets/theme.js"></script>
   <style>
     :root {
       --bg: #090d16;
@@ -250,9 +251,62 @@
       display: inline-block;
       box-shadow: 0 0 8px #10b981;
     }
+
+    .theme-float-btn {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--card-border);
+      background: var(--card-bg);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      backdrop-filter: blur(10px);
+      transition: all 0.15s ease;
+    }
+    .theme-float-btn:hover { border-color: var(--input-focus); }
+
+    /* Light Mode (auto via browser setting or manual toggle via theme.js) */
+    html[data-theme="light"] {
+      --bg: #f1f5f9;
+      --card-bg: #ffffff;
+      --card-border: #e2e8f0;
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --input-bg: #ffffff;
+      --input-border: #cbd5e1;
+      --input-focus: #2563eb;
+      --error-bg: #fee2e2;
+      --error-border: #fca5a5;
+      --error-text: #991b1b;
+    }
+    html[data-theme="light"] body {
+      background-color: #f1f5f9;
+      background-image:
+        radial-gradient(circle at 50% 15%, rgba(37, 99, 235, 0.08), transparent 45%),
+        radial-gradient(circle at 85% 80%, rgba(2, 132, 199, 0.06), transparent 40%);
+    }
+    html[data-theme="light"] .brand-header h1 { color: #0f172a; }
+    html[data-theme="light"] .login-card {
+      box-shadow: 0 12px 30px -8px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(15, 23, 42, 0.04);
+    }
+    html[data-theme="light"] .form-group label { color: #334155; }
+    html[data-theme="light"] .input-wrapper input { color: #0f172a; }
+    html[data-theme="light"] .input-wrapper input::placeholder { color: #94a3b8; }
+    html[data-theme="light"] .toggle-pass-btn:hover { color: #334155; }
+    html[data-theme="light"] .welcome-link-wrap { color: #475569 !important; }
+    html[data-theme="light"] .welcome-link-wrap a.req-link { color: #2563eb !important; }
   </style>
 </head>
 <body>
+  <button type="button" class="theme-float-btn" data-theme-toggle aria-label="Toggle theme"></button>
   <div class="login-container">
     <div class="brand-header">
       <img src="/assets/chargezone-logo.png" alt="ChargeZone - Powering the Future" style="width:220px;height:auto;display:block;margin:0 auto 18px;">
@@ -313,9 +367,9 @@
       </form>
     </div>
 
-    <div style="text-align: center; margin-top: 18px; font-size: 13px; color: #94a3b8;">
+    <div class="welcome-link-wrap" style="text-align: center; margin-top: 18px; font-size: 13px; color: #94a3b8;">
       Don't have an account yet?
-      <a href="/welcome#request-access" style="color: #38bdf8; font-weight: 600; text-decoration: none; margin-left: 4px;">
+      <a class="req-link" href="/welcome#request-access" style="color: #38bdf8; font-weight: 600; text-decoration: none; margin-left: 4px;">
         Request Developer Access →
       </a>
       <div style="margin-top: 6px;">

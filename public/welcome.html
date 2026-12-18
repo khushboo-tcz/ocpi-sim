@@ -8,45 +8,98 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="/assets/theme.js"></script>
   <style>
     :root {
-      --bg: #090d16;
-      --bg-soft: #0f172a;
-      --card: rgba(15, 23, 42, 0.82);
+      --bg: #080c14;
+      --bg-elevated: #0d1424;
+      --surface: #111827;
+      --surface-subtle: #0b1120;
       --border: #1e293b;
-      --border-light: #334155;
+      --border-strong: #334155;
       --text: #f8fafc;
+      --text-secondary: #cbd5e1;
       --muted: #94a3b8;
       --primary: #2563eb;
       --primary-hover: #1d4ed8;
-      --cyan: #38bdf8;
+      --primary-soft: rgba(37, 99, 235, 0.14);
+      --primary-border: rgba(59, 130, 246, 0.32);
+      --accent: #38bdf8;
       --ok: #22c55e;
-      --ok-bg: rgba(34, 197, 94, 0.14);
-      --bad: #f87171;
-      --bad-bg: rgba(239, 68, 68, 0.14);
-      --warn: #fbbf24;
-      --warn-bg: rgba(251, 191, 36, 0.14);
+      --ok-bg: rgba(34, 197, 94, 0.12);
+      --ok-border: rgba(34, 197, 94, 0.35);
+      --ok-text: #4ade80;
+      --bad-bg: rgba(239, 68, 68, 0.12);
+      --bad-border: rgba(239, 68, 68, 0.35);
+      --bad-text: #fca5a5;
+      --warn-bg: rgba(245, 158, 11, 0.12);
+      --warn-border: rgba(245, 158, 11, 0.35);
+      --warn-text: #fde68a;
+      --nav-bg: rgba(8, 12, 20, 0.84);
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+      --shadow-lg: 0 20px 50px -12px rgba(0, 0, 0, 0.5);
     }
+
+    html[data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-elevated: #ffffff;
+      --surface: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-secondary: #334155;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --primary-border: #bfdbfe;
+      --accent: #0284c7;
+      --ok: #16a34a;
+      --ok-bg: #f0fdf4;
+      --ok-border: #86efac;
+      --ok-text: #15803d;
+      --bad-bg: #fef2f2;
+      --bad-border: #fca5a5;
+      --bad-text: #b91c1c;
+      --warn-bg: #fffbeb;
+      --warn-border: #fcd34d;
+      --warn-text: #92400e;
+      --nav-bg: rgba(255, 255, 255, 0.88);
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+      --shadow-lg: 0 20px 45px -15px rgba(15, 23, 42, 0.08);
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
     body {
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      background-color: var(--bg);
-      background-image:
-        radial-gradient(circle at 20% 8%, rgba(37, 99, 235, 0.2), transparent 38%),
-        radial-gradient(circle at 85% 22%, rgba(56, 189, 248, 0.1), transparent 36%);
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
       color: var(--text);
       line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
     a { color: inherit; text-decoration: none; }
 
-    /* Navbar */
+    .page-glow {
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: 520px;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(60% 70% at 50% 0%, rgba(37, 99, 235, 0.14), transparent 72%),
+        radial-gradient(35% 50% at 85% 15%, rgba(56, 189, 248, 0.08), transparent 70%);
+    }
+
+    /* Navigation */
     .navbar {
       position: sticky;
       top: 0;
       z-index: 100;
-      backdrop-filter: blur(14px);
-      background: rgba(9, 13, 22, 0.85);
+      background: var(--nav-bg);
+      backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--border);
     }
     .nav-inner {
@@ -56,17 +109,32 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
+      gap: 20px;
     }
     .brand { display: flex; align-items: center; gap: 11px; }
-    .brand img { width: 34px; height: 34px; object-fit: contain; }
-    .brand-title { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
-    .brand-sub { font-size: 11px; color: var(--cyan); font-weight: 600; display: block; line-height: 1.1; }
-    .nav-links { display: flex; align-items: center; gap: 20px; font-size: 13.5px; font-weight: 500; color: var(--muted); }
-    .nav-links a:hover { color: #fff; }
-    @media (max-width: 820px) { .nav-links { display: none; } }
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
+    }
+    .brand-logo img { width: 100%; height: 100%; object-fit: contain; }
+    .brand-name { font-size: 15.5px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+    .brand-tag { font-size: 11px; font-weight: 600; color: var(--accent); display: block; }
 
+    .nav-links { display: flex; align-items: center; gap: 26px; font-size: 13.5px; font-weight: 500; color: var(--muted); }
+    .nav-links a { transition: color 0.15s ease; }
+    .nav-links a:hover { color: var(--text); }
+    @media (max-width: 900px) { .nav-links { display: none; } }
+
+    .nav-actions { display: flex; align-items: center; gap: 9px; }
+
+    /* Buttons */
     .btn {
       display: inline-flex;
       align-items: center;
@@ -75,211 +143,397 @@
       padding: 10px 18px;
       border-radius: 9px;
       font-size: 13.5px;
-      font-weight: 650;
+      font-weight: 600;
+      font-family: inherit;
       cursor: pointer;
       border: 1px solid transparent;
       transition: all 0.15s ease;
+      white-space: nowrap;
     }
-    .btn-primary { background: var(--primary); color: #fff; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35); }
-    .btn-primary:hover { background: var(--primary-hover); transform: translateY(-1px); }
-    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
-    .btn-outline { background: rgba(255,255,255,0.04); color: #e2e8f0; border-color: var(--border-light); }
-    .btn-outline:hover { background: rgba(255,255,255,0.09); border-color: #64748b; }
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28);
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.36);
+    }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-secondary:hover {
+      background: var(--surface-subtle);
+      border-color: var(--muted);
+    }
     .btn-sm { padding: 8px 13px; font-size: 12.5px; border-radius: 8px; }
+    .btn-lg { padding: 12px 22px; font-size: 14.5px; border-radius: 10px; }
+
+    /* Container & Sections */
+    .container { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 0 24px; }
 
     /* Hero */
-    .container { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
-    .hero { padding: 72px 0 56px; text-align: center; }
-    .hero-pill {
+    .hero { padding: 80px 0 56px; text-align: center; }
+    .eyebrow-pill {
       display: inline-flex;
       align-items: center;
       gap: 8px;
       padding: 5px 14px;
       border-radius: 999px;
-      background: rgba(37, 99, 235, 0.15);
-      border: 1px solid rgba(56, 189, 248, 0.3);
-      color: var(--cyan);
-      font-size: 12px;
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      color: var(--accent);
+      font-size: 11.5px;
       font-weight: 700;
-      letter-spacing: 0.03em;
-      margin-bottom: 20px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 22px;
+    }
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
     }
     .hero h1 {
-      font-size: clamp(32px, 5vw, 52px);
+      font-size: clamp(32px, 4.8vw, 52px);
       font-weight: 800;
       letter-spacing: -0.035em;
-      line-height: 1.12;
-      max-width: 820px;
-      margin: 0 auto 18px;
+      line-height: 1.1;
+      max-width: 840px;
+      margin: 0 auto 20px;
+      color: var(--text);
     }
     .hero h1 span {
-      background: linear-gradient(135deg, #60a5fa, #38bdf8);
+      background: linear-gradient(135deg, #2563eb 0%, #38bdf8 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
     }
-    .hero p {
+    .hero-desc {
       font-size: 16.5px;
       color: var(--muted);
       max-width: 680px;
-      margin: 0 auto 30px;
+      margin: 0 auto 32px;
+      line-height: 1.65;
     }
-    .hero-ctas { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .hero-actions {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 48px;
+    }
+
+    /* Spec Strip */
+    .spec-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+    @media (max-width: 820px) { .spec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 480px) { .spec-strip { grid-template-columns: 1fr; } }
+    .spec-item { background: var(--surface); padding: 18px 20px; text-align: left; }
+    .spec-kicker {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .spec-val { font-size: 15px; font-weight: 700; color: var(--text); }
 
     /* Sections */
-    .section { padding: 48px 0; }
-    .section-head { margin-bottom: 28px; }
-    .section-eyebrow { font-size: 11.5px; font-weight: 700; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; }
-    .section-title { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 8px; }
-    .section-sub { font-size: 14.5px; color: var(--muted); max-width: 680px; }
+    .section { padding: 56px 0; }
+    .section-divider { border-top: 1px solid var(--border); }
+    .section-head { margin-bottom: 32px; max-width: 700px; }
+    .section-kicker {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      margin-bottom: 8px;
+    }
+    .section-title {
+      font-size: clamp(24px, 3vw, 30px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      margin-bottom: 10px;
+      color: var(--text);
+    }
+    .section-sub { font-size: 15px; color: var(--muted); line-height: 1.6; }
 
-    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-    @media (max-width: 960px) { .grid-3, .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    /* Grids & Cards */
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+    @media (max-width: 980px) { .grid-3, .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 620px) { .grid-3, .grid-4 { grid-template-columns: 1fr; } }
 
     .card {
-      background: var(--card);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 22px;
-      transition: border-color 0.15s ease, transform 0.15s ease;
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.16s ease, transform 0.16s ease;
     }
-    .card:hover { border-color: var(--border-light); transform: translateY(-2px); }
-    .card-icon {
-      width: 40px;
-      height: 40px;
+    .card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .icon-box {
+      width: 42px;
+      height: 42px;
       border-radius: 10px;
-      background: rgba(37, 99, 235, 0.16);
-      border: 1px solid rgba(56, 189, 248, 0.25);
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      color: var(--primary);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 19px;
+      margin-bottom: 16px;
+    }
+    .card h3 { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); margin-bottom: 8px; }
+    .card p { font-size: 13.5px; color: var(--muted); line-height: 1.6; }
+    .card code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 5px;
+      color: var(--text-secondary);
+    }
+
+    .role-tag {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--accent);
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      padding: 3px 9px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    /* Onboarding Steps */
+    .steps-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    @media (max-width: 820px) { .steps-grid { grid-template-columns: 1fr; } }
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+    .step-index {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--primary);
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      display: inline-flex;
+      padding: 4px 10px;
+      border-radius: 7px;
       margin-bottom: 14px;
     }
-    .card h3 { font-size: 15.5px; font-weight: 700; margin-bottom: 6px; color: #fff; }
-    .card p { font-size: 13.5px; color: var(--muted); line-height: 1.55; }
+    .step-card h3 { font-size: 15.5px; font-weight: 700; margin-bottom: 8px; color: var(--text); }
+    .step-card p { font-size: 13.5px; color: var(--muted); line-height: 1.6; }
 
-    /* Steps */
-    .steps-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-    @media (max-width: 820px) { .steps-row { grid-template-columns: 1fr; } }
-    .step-num {
-      display: inline-flex;
-      width: 28px;
-      height: 28px;
-      border-radius: 999px;
-      align-items: center;
-      justify-content: center;
-      background: var(--primary);
-      color: #fff;
-      font-size: 13px;
-      font-weight: 800;
-      margin-bottom: 10px;
-    }
-
-    /* Request Access Form Section */
-    .request-wrap {
+    /* Request Access Panel */
+    .request-panel {
       display: grid;
-      grid-template-columns: 0.9fr 1.1fr;
-      gap: 24px;
+      grid-template-columns: 0.88fr 1.12fr;
+      gap: 32px;
       align-items: start;
-      background: var(--card);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 28px;
+      padding: 32px;
+      box-shadow: var(--shadow-lg);
     }
-    @media (max-width: 920px) { .request-wrap { grid-template-columns: 1fr; } }
+    @media (max-width: 920px) { .request-panel { grid-template-columns: 1fr; padding: 22px; } }
 
-    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
+    .benefit-list { list-style: none; display: flex; flex-direction: column; gap: 11px; margin: 20px 0 24px; }
+    .benefit-list li { display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; color: var(--text-secondary); line-height: 1.5; }
+    .benefit-check {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-border);
+      color: var(--ok-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .signin-callout {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .signin-callout h4 { font-size: 14px; font-weight: 700; color: var(--text); margin-bottom: 5px; }
+    .signin-callout p { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+
+    /* Form Controls */
+    .form-card {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+    }
+    .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 600px) { .form-row-2 { grid-template-columns: 1fr; } }
     .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-    .field.full { grid-column: 1 / -1; }
-    .field label { font-size: 12px; font-weight: 700; color: #cbd5e1; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .field label {
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
     .field input, .field select, .field textarea {
       width: 100%;
       padding: 10px 12px;
       border-radius: 9px;
-      border: 1px solid var(--border-light);
-      background: #0b1120;
-      color: #f8fafc;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text);
       font-size: 13.5px;
       font-family: inherit;
       outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .field input:focus, .field select:focus, .field textarea:focus {
       border-color: var(--primary);
-      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
     }
     .field input:disabled { opacity: 0.72; cursor: not-allowed; }
-    .field textarea { min-height: 82px; resize: vertical; }
+    .field textarea { min-height: 88px; resize: vertical; }
 
     .otp-group {
-      border: 1px solid var(--border-light);
-      border-radius: 12px;
-      padding: 14px;
-      background: rgba(11, 17, 32, 0.7);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 13px 14px;
+      background: var(--surface);
       margin-bottom: 14px;
     }
-    .otp-group.verified { border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.06); }
+    .otp-group.verified { border-color: var(--ok-border); background: var(--ok-bg); }
     .otp-input-row { display: flex; gap: 8px; align-items: center; }
     .otp-input-row input { flex: 1; }
     .otp-verify-row { display: none; gap: 8px; align-items: center; margin-top: 10px; }
     .otp-verify-row.show { display: flex; }
+    .otp-code-input {
+      flex: 1;
+      padding: 8px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text);
+      font-size: 13.5px;
+      letter-spacing: 2px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      outline: none;
+    }
     .otp-status { font-size: 12px; margin-top: 7px; }
-    .otp-status.ok { color: #4ade80; }
-    .otp-status.err { color: var(--bad); }
-    .otp-status.info { color: var(--cyan); }
+    .otp-status.ok { color: var(--ok-text); font-weight: 600; }
+    .otp-status.err { color: var(--bad-text); font-weight: 600; }
+    .otp-status.info { color: var(--accent); }
     .otp-preview-box {
-      margin-top: 7px;
-      padding: 6px 10px;
+      margin-top: 8px;
+      padding: 7px 10px;
       border-radius: 7px;
       background: var(--warn-bg);
-      border: 1px solid rgba(251, 191, 36, 0.35);
-      color: #fde68a;
+      border: 1px solid var(--warn-border);
+      color: var(--warn-text);
       font-size: 12px;
-      font-family: ui-monospace, monospace;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       display: none;
     }
 
-    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-    .badge.ok { background: var(--ok-bg); color: #4ade80; }
-    .badge.pending { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+    .badge.ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid var(--ok-border); }
+    .badge.pending { background: var(--surface-subtle); color: var(--muted); border: 1px solid var(--border); }
 
-    .alert { display: none; padding: 12px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; margin-bottom: 14px; }
-    .alert.ok { background: var(--ok-bg); border: 1px solid rgba(34, 197, 94, 0.4); color: #86efac; }
-    .alert.err { background: var(--bad-bg); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .alert {
+      display: none;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 16px;
+      line-height: 1.5;
+    }
+    .alert.ok { background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok-text); }
+    .alert.err { background: var(--bad-bg); border: 1px solid var(--bad-border); color: var(--bad-text); }
 
-    footer {
-      border-top: 1px solid var(--border);
-      padding: 26px 24px;
-      text-align: center;
-      color: var(--muted);
+    footer { position: relative; z-index: 1; border-top: 1px solid var(--border); padding: 28px 24px; margin-top: 24px; }
+    .footer-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
       font-size: 12.5px;
-      margin-top: 32px;
+      color: var(--muted);
     }
   </style>
 </head>
 <body>
+  <div class="page-glow" aria-hidden="true"></div>
+
   <header class="navbar">
     <div class="nav-inner">
       <a href="/welcome" class="brand">
-        <img src="/assets/chargezone-icon.png" alt="ChargeRoam">
+        <span class="brand-logo"><img src="/assets/chargezone-icon.png" alt="ChargeRoam"></span>
         <div>
-          <span class="brand-title">ChargeRoam</span>
-          <span class="brand-sub">OCPI 2.2.1 Roaming Simulator</span>
+          <span class="brand-name">ChargeRoam</span>
+          <span class="brand-tag">OCPI 2.2.1 Simulator</span>
         </div>
       </a>
 
-      <nav class="nav-links">
-        <a href="#what-it-does">What It Does</a>
-        <a href="#who-can-use">Who Can Use It</a>
-        <a href="#how-it-works">How Access Works</a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#capabilities">Capabilities</a>
+        <a href="#audience">Who It's For</a>
+        <a href="#onboarding">Onboarding</a>
         <a href="#request-access">Request Access</a>
       </nav>
 
-      <div style="display:flex;gap:8px;align-items:center;">
-        <a href="#request-access" class="btn btn-outline btn-sm">Request Access</a>
-        <a id="navLoginBtn" href="/login" class="btn btn-primary btn-sm">Already have an account? Sign In →</a>
+      <div class="nav-actions">
+        <button type="button" class="btn btn-secondary btn-sm" data-theme-toggle aria-label="Toggle theme"></button>
+        <a id="navLoginBtn" href="/login" class="btn btn-secondary btn-sm">Sign In</a>
+        <a href="#request-access" class="btn btn-primary btn-sm">Request Access</a>
       </div>
     </div>
   </header>
@@ -287,213 +541,282 @@
   <main class="container">
     <!-- Hero -->
     <section class="hero">
-      <div class="hero-pill">⚡ OCPI 2.2.1 · Dual-Role CPO &amp; eMSP Testing Platform</div>
-      <h1>Simulate, Validate &amp; Debug <span>OCPI 2.2.1 Roaming</span> End-to-End</h1>
-      <p>
-        ChargeRoam is an interactive EV roaming simulator built for CPOs, eMSPs, and QA teams to test credentials handshakes,
-        locations, tariffs, live charging sessions, CDRs, remote commands, and strict OCPI 2.2.1 JSON schemas without needing physical chargers.
+      <div class="eyebrow-pill">
+        <span class="eyebrow-dot"></span>
+        <span>OCPI 2.2.1 · Dual-Role EV Roaming Testbed</span>
+      </div>
+      <h1>Certify &amp; Debug <span>OCPI 2.2.1 Integrations</span> Before Production</h1>
+      <p class="hero-desc">
+        ChargeRoam is an enterprise OCPI 2.2.1 simulator engineered for CPOs, eMSPs, and QA teams to test
+        credentials handshakes, locations, tariffs, live charging sessions, CDRs, remote commands, and strict
+        JSON schema compliance — all from a single web workspace.
       </p>
-      <div class="hero-ctas">
-        <a href="#request-access" class="btn btn-primary">Request Developer Access</a>
-        <a id="heroLoginBtn" href="/login" class="btn btn-outline">Sign In to Simulator →</a>
+      <div class="hero-actions">
+        <a href="#request-access" class="btn btn-primary btn-lg">
+          <span>Request Developer Access</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+        </a>
+        <a id="heroLoginBtn" href="/login" class="btn btn-secondary btn-lg">
+          Already have an account? Sign In
+        </a>
+      </div>
+
+      <div class="spec-strip">
+        <div class="spec-item">
+          <div class="spec-kicker">Protocol Standard</div>
+          <div class="spec-val">OCPI 2.2.1 Compliant</div>
+        </div>
+        <div class="spec-item">
+          <div class="spec-kicker">Simulation Modes</div>
+          <div class="spec-val">CPO, eMSP &amp; Dual-Role</div>
+        </div>
+        <div class="spec-item">
+          <div class="spec-kicker">Payload Quality</div>
+          <div class="spec-val">Live JSON Schema Validation</div>
+        </div>
+        <div class="spec-item">
+          <div class="spec-kicker">Workspace Security</div>
+          <div class="spec-val">Multi-Tenant User Isolation</div>
+        </div>
       </div>
     </section>
 
-    <!-- What It Performs & Is Used For -->
-    <section class="section" id="what-it-does">
+    <!-- Capabilities -->
+    <section class="section section-divider" id="capabilities">
       <div class="section-head">
-        <div class="section-eyebrow">Platform Capabilities</div>
-        <h2 class="section-title">What ChargeRoam OCPI Simulator Performs</h2>
-        <p class="section-sub">Everything you need to certify and troubleshoot OCPI 2.2.1 roaming integrations in one browser workspace.</p>
+        <div class="section-kicker">Platform Capabilities</div>
+        <h2 class="section-title">What ChargeRoam Simulator Performs</h2>
+        <p class="section-sub">
+          Simulate real-world roaming partner behavior without waiting on physical charging hardware or external sandbox availability.
+        </p>
       </div>
+
       <div class="grid-3">
-        <div class="card">
-          <div class="card-icon">🔗</div>
-          <h3>Automated OCPI Handshakes</h3>
-          <p>Run full version discovery (<code>/versions</code>, <code>/2.2.1</code>) and Token A/B/C credentials registration as CPO, eMSP, or dual-role simultaneously.</p>
-        </div>
-        <div class="card">
-          <div class="card-icon">📍</div>
-          <h3>CPO Location &amp; EVSE Builder</h3>
-          <p>Create OCPI 2.2.1 compliant Locations, EVSEs, Connectors, and Tariffs, push updates to partner eMSPs, and toggle real-time EVSE status.</p>
-        </div>
-        <div class="card">
-          <div class="card-icon">🔌</div>
-          <h3>eMSP Explorer &amp; Commands</h3>
-          <p>Pull partner CPO locations and tariffs, manage RFID/App tokens, and send <code>START_SESSION</code>, <code>STOP_SESSION</code>, and async command callbacks.</p>
-        </div>
-        <div class="card">
-          <div class="card-icon">⚡</div>
+        <article class="card">
+          <div class="icon-box">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+          </div>
+          <h3>Credentials &amp; Version Discovery</h3>
+          <p>Execute full <code>/versions</code>, <code>/2.2.1</code>, and <code>/credentials</code> Token A/B/C exchanges as CPO, eMSP, or both roles simultaneously.</p>
+        </article>
+
+        <article class="card">
+          <div class="icon-box">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          </div>
+          <h3>Location, EVSE &amp; Tariff Builder</h3>
+          <p>Author structured OCPI 2.2.1 Locations, EVSEs, Connectors, and Tariffs, push updates to connected eMSPs, and update EVSE status in real time.</p>
+        </article>
+
+        <article class="card">
+          <div class="icon-box">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+          </div>
           <h3>Session &amp; CDR Lifecycle</h3>
-          <p>Simulate realistic charging sessions with live kWh meter updates, cost calculations, and finalized Charge Detail Records (CDRs).</p>
-        </div>
-        <div class="card">
-          <div class="card-icon">✅</div>
+          <p>Simulate end-to-end charging sessions with progressive kWh metering, cost computation, and finalized Charge Detail Records (CDRs).</p>
+        </article>
+
+        <article class="card">
+          <div class="icon-box">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+          </div>
+          <h3>eMSP Explorer &amp; Commands</h3>
+          <p>Pull partner CPO locations and tariffs, authorize RFID/App tokens, and dispatch <code>START_SESSION</code>, <code>STOP_SESSION</code>, and async callbacks.</p>
+        </article>
+
+        <article class="card">
+          <div class="icon-box">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+          </div>
           <h3>Traffic Logs &amp; Schema Validation</h3>
-          <p>Inspect every inbound and outbound OCPI HTTP request/response with live validation against official OCPI 2.2.1 JSON schemas.</p>
-        </div>
-        <div class="card">
-          <div class="card-icon">🛡️</div>
-          <h3>Isolated Team Workspaces</h3>
-          <p>Each onboarded developer or partner gets scoped handshakes, locations, logs, and role-based page access managed by the Super Admin.</p>
-        </div>
+          <p>Inspect every inbound and outbound HTTP transaction with automated OCPI 2.2.1 JSON schema validation plus an interactive single-JSON validator.</p>
+        </article>
+
+        <article class="card">
+          <div class="icon-box">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+          </div>
+          <h3>Scoped Workspaces &amp; Governance</h3>
+          <p>Each developer or partner operates in an isolated workspace with dedicated handshakes, locations, logs, quotas, and granular page permissions.</p>
+        </article>
       </div>
     </section>
 
-    <!-- Who Can Use It -->
-    <section class="section" id="who-can-use">
+    <!-- Audience -->
+    <section class="section section-divider" id="audience">
       <div class="section-head">
-        <div class="section-eyebrow">Built For EV Teams</div>
-        <h2 class="section-title">Who Can Use This Simulator?</h2>
-        <p class="section-sub">Designed for engineering, QA, and roaming integration teams building or onboarding OCPI 2.2.1 platforms.</p>
+        <div class="section-kicker">Who It's For</div>
+        <h2 class="section-title">Designed for EV Charging &amp; Roaming Teams</h2>
+        <p class="section-sub">
+          Whether you operate charging infrastructure or build driver-facing mobility software, ChargeRoam accelerates integration sign-off.
+        </p>
       </div>
+
       <div class="grid-4">
-        <div class="card">
-          <div class="card-icon">🏗️</div>
-          <h3>CPO Engineering Teams</h3>
-          <p>Test your CPO backend against a live eMSP simulator before going live with real roaming partners.</p>
-        </div>
-        <div class="card">
-          <div class="card-icon">📱</div>
+        <article class="card">
+          <span class="role-tag">CPO Teams</span>
+          <h3>CPO Backend Engineers</h3>
+          <p>Validate location pushes, session updates, CDR delivery, and remote command handling against a reliable eMSP receiver.</p>
+        </article>
+
+        <article class="card">
+          <span class="role-tag">eMSP Teams</span>
           <h3>eMSP &amp; App Developers</h3>
-          <p>Simulate CPO locations, live EVSE status changes, sessions, and CDRs to test your EV driver app end-to-end.</p>
-        </div>
-        <div class="card">
-          <div class="card-icon">🧪</div>
-          <h3>QA &amp; Certification Engineers</h3>
-          <p>Validate request/response JSON payloads against official OCPI 2.2.1 schemas and log partner defects cleanly.</p>
-        </div>
-        <div class="card">
-          <div class="card-icon">🤝</div>
+          <p>Test location ingestion, tariff display, token authorization, and live charging flows against simulated CPO stations.</p>
+        </article>
+
+        <article class="card">
+          <span class="role-tag">Quality Assurance</span>
+          <h3>QA &amp; Certification</h3>
+          <p>Verify strict OCPI 2.2.1 payload compliance on every inbound and outbound call and report integration defects clearly.</p>
+        </article>
+
+        <article class="card">
+          <span class="role-tag">Partnerships</span>
           <h3>Roaming Partners &amp; Hubs</h3>
-          <p>Onboard partners rapidly with shared test handshakes, Swagger API docs, and full inbound/outbound audit trails.</p>
-        </div>
+          <p>Shorten partner onboarding cycles with shared test handshakes, interactive Swagger docs, and transparent audit trails.</p>
+        </article>
       </div>
     </section>
 
-    <!-- How Access Works -->
-    <section class="section" id="how-it-works">
+    <!-- Onboarding Steps -->
+    <section class="section section-divider" id="onboarding">
       <div class="section-head">
-        <div class="section-eyebrow">Onboarding Process</div>
-        <h2 class="section-title">How to Request Simulator Access</h2>
-        <p class="section-sub">Verify your email and phone number via OTP to submit a request directly to our developer team.</p>
+        <div class="section-kicker">Onboarding Process</div>
+        <h2 class="section-title">How to Get Access</h2>
+        <p class="section-sub">
+          Simulator accounts are provisioned by our developer team to keep every partner workspace isolated and secure.
+        </p>
       </div>
-      <div class="steps-row">
-        <div class="card">
-          <div class="step-num">1</div>
-          <h3>Verify Email &amp; Phone (OTP)</h3>
-          <p>Enter a valid work email and phone number below and confirm both with a 6-digit OTP so we can reach you reliably.</p>
+
+      <div class="steps-grid">
+        <div class="step-card">
+          <span class="step-index">STEP 01</span>
+          <h3>Submit Your Request</h3>
+          <p>Share your name, organization, valid work email, phone number, and the OCPI role you plan to test using the form below.</p>
         </div>
-        <div class="card">
-          <div class="step-num">2</div>
-          <h3>Submit Access Request</h3>
-          <p>Tell us your name, organization, and whether you're testing CPO, eMSP, or both. Your request goes straight to our Super Admin queue.</p>
+        <div class="step-card">
+          <span class="step-index">STEP 02</span>
+          <h3>Developer Team Review</h3>
+          <p>Your request appears directly in the Super Admin onboarding queue for quick verification and role configuration.</p>
         </div>
-        <div class="card">
-          <div class="step-num">3</div>
-          <h3>Account Created &amp; Shared</h3>
-          <p>The developer team provisions your isolated simulator account with the required pages and shares your login credentials with you.</p>
+        <div class="step-card">
+          <span class="step-index">STEP 03</span>
+          <h3>Credentials Shared</h3>
+          <p>Once approved, your isolated account is created with the required modules and your login credentials are shared with you.</p>
         </div>
       </div>
     </section>
 
     <!-- Request Access Form -->
-    <section class="section" id="request-access">
-      <div class="request-wrap">
+    <section class="section section-divider" id="request-access">
+      <div class="request-panel">
         <div>
-          <div class="section-eyebrow">Reach Out to the Developer Team</div>
-          <h2 class="section-title" style="margin-bottom:10px;">Request Simulator Access</h2>
-          <p class="section-sub" style="margin-bottom:20px;">
-            Need a dedicated account to test your OCPI 2.2.1 integration? Verify your email &amp; phone number below and submit your details.
+          <div class="section-kicker">Developer Onboarding</div>
+          <h2 class="section-title">Reach Out to the Developer Team</h2>
+          <p class="section-sub">
+            Request a dedicated ChargeRoam OCPI 2.2.1 simulator account for your engineering or QA team.
           </p>
-          <div class="card" style="padding:16px;margin-bottom:14px;">
-            <h3 style="font-size:14px;margin-bottom:6px;">🔐 Why OTP verification?</h3>
-            <p style="font-size:12.5px;">
-              We require verified email and phone details so our Super Admin team can confirm your identity and securely share your simulator account credentials.
-            </p>
-          </div>
-          <div class="card" style="padding:16px;">
-            <h3 style="font-size:14px;margin-bottom:6px;">Already onboarded?</h3>
-            <p style="font-size:12.5px;margin-bottom:12px;">
-              If the developer team has already shared your User ID and Password, jump straight to the login screen.
-            </p>
-            <a href="/login" class="btn btn-outline btn-sm">Go to Sign In →</a>
+
+          <ul class="benefit-list">
+            <li>
+              <span class="benefit-check">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              </span>
+              <span>Dedicated workspace with isolated handshakes, CPO locations, and traffic logs</span>
+            </li>
+            <li>
+              <span class="benefit-check">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              </span>
+              <span>Full OCPI 2.2.1 JSON schema validator and interactive Swagger API documentation</span>
+            </li>
+            <li>
+              <span class="benefit-check">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              </span>
+              <span>Direct support from the engineering team for integration troubleshooting</span>
+            </li>
+          </ul>
+
+          <div class="signin-callout">
+            <h4>Already have a simulator account?</h4>
+            <p>If our team has already provisioned your User ID and Password, sign in directly to open your workspace.</p>
+            <a href="/login" class="btn btn-secondary btn-sm">Sign In to Simulator →</a>
           </div>
         </div>
 
-        <div>
+        <div class="form-card">
           <div id="formAlert" class="alert"></div>
 
           <form id="accessRequestForm" onsubmit="submitAccessRequest(event)">
-            <div class="form-grid">
+            <div class="form-row-2">
               <div class="field">
                 <label for="reqFullName">Full Name *</label>
                 <input type="text" id="reqFullName" placeholder="e.g. Khushboo Mistry" required minlength="2">
               </div>
               <div class="field">
-                <label for="reqOrg">Company / Team</label>
-                <input type="text" id="reqOrg" placeholder="e.g. ChargeZone / Partner QA">
+                <label for="reqOrg">Company / Organization</label>
+                <input type="text" id="reqOrg" placeholder="e.g. ChargeZone Engineering">
               </div>
             </div>
 
-            <!-- Email + OTP -->
             <div class="otp-group" id="emailOtpGroup">
               <div class="field" style="margin-bottom:0;">
                 <label for="reqEmail">
-                  <span>Email Address *</span>
-                  <span id="emailVerifiedBadge" class="badge pending">Not Verified</span>
+                  <span>Work Email Address *</span>
+                  <span id="emailVerifiedBadge" class="badge pending" style="display:none;">Not Verified</span>
                 </label>
                 <div class="otp-input-row">
                   <input type="email" id="reqEmail" placeholder="name@company.com" required>
-                  <button type="button" id="btnSendEmailOtp" class="btn btn-outline btn-sm" onclick="sendChannelOtp('email')">Send OTP</button>
+                  <button type="button" id="btnSendEmailOtp" class="btn btn-secondary btn-sm" style="display:none;" onclick="sendChannelOtp('email')">Send OTP</button>
                 </div>
               </div>
               <div class="otp-verify-row" id="emailOtpVerifyRow">
-                <input type="text" id="emailOtpInput" maxlength="6" inputmode="numeric" placeholder="Enter 6-digit Email OTP" style="padding:8px 11px;border-radius:8px;border:1px solid #334155;background:#0b1120;color:#fff;font-size:13px;letter-spacing:2px;flex:1;">
-                <button type="button" id="btnVerifyEmailOtp" class="btn btn-primary btn-sm" onclick="verifyChannelOtp('email')">Verify Email</button>
+                <input type="text" id="emailOtpInput" class="otp-code-input" maxlength="6" inputmode="numeric" placeholder="6-digit Email OTP">
+                <button type="button" id="btnVerifyEmailOtp" class="btn btn-primary btn-sm" onclick="verifyChannelOtp('email')">Verify</button>
               </div>
               <div id="emailOtpPreview" class="otp-preview-box"></div>
               <div id="emailOtpStatus" class="otp-status"></div>
             </div>
 
-            <!-- Phone + OTP -->
             <div class="otp-group" id="phoneOtpGroup">
               <div class="field" style="margin-bottom:0;">
                 <label for="reqPhone">
                   <span>Phone Number (with country code) *</span>
-                  <span id="phoneVerifiedBadge" class="badge pending">Not Verified</span>
+                  <span id="phoneVerifiedBadge" class="badge pending" style="display:none;">Not Verified</span>
                 </label>
                 <div class="otp-input-row">
                   <input type="tel" id="reqPhone" placeholder="+919876543210" required>
-                  <button type="button" id="btnSendPhoneOtp" class="btn btn-outline btn-sm" onclick="sendChannelOtp('phone')">Send OTP</button>
+                  <button type="button" id="btnSendPhoneOtp" class="btn btn-secondary btn-sm" style="display:none;" onclick="sendChannelOtp('phone')">Send OTP</button>
                 </div>
               </div>
               <div class="otp-verify-row" id="phoneOtpVerifyRow">
-                <input type="text" id="phoneOtpInput" maxlength="6" inputmode="numeric" placeholder="Enter 6-digit Phone OTP" style="padding:8px 11px;border-radius:8px;border:1px solid #334155;background:#0b1120;color:#fff;font-size:13px;letter-spacing:2px;flex:1;">
-                <button type="button" id="btnVerifyPhoneOtp" class="btn btn-primary btn-sm" onclick="verifyChannelOtp('phone')">Verify Phone</button>
+                <input type="text" id="phoneOtpInput" class="otp-code-input" maxlength="6" inputmode="numeric" placeholder="6-digit Phone OTP">
+                <button type="button" id="btnVerifyPhoneOtp" class="btn btn-primary btn-sm" onclick="verifyChannelOtp('phone')">Verify</button>
               </div>
               <div id="phoneOtpPreview" class="otp-preview-box"></div>
               <div id="phoneOtpStatus" class="otp-status"></div>
             </div>
 
             <div class="field">
-              <label for="reqRole">What do you want to test?</label>
+              <label for="reqRole">Integration Focus</label>
               <select id="reqRole">
                 <option value="BOTH">Both CPO &amp; eMSP Integrations</option>
                 <option value="CPO">CPO Role (Locations, Sessions, CDRs)</option>
-                <option value="EMSP">eMSP Role (Pull Data, Commands, Tokens)</option>
-                <option value="QA_DEVELOPER">QA / OCPI 2.2.1 Schema Validation</option>
-                <option value="OTHER">Other</option>
+                <option value="EMSP">eMSP Role (Discovery, Commands, Tokens)</option>
+                <option value="QA_DEVELOPER">QA &amp; OCPI 2.2.1 Schema Validation</option>
+                <option value="OTHER">Other / General Evaluation</option>
               </select>
             </div>
 
             <div class="field">
-              <label for="reqUseCase">Message / Testing Use Case (optional)</label>
-              <textarea id="reqUseCase" placeholder="Briefly describe your OCPI 2.2.1 integration or testing needs…"></textarea>
+              <label for="reqUseCase">Project Details / Testing Use Case (optional)</label>
+              <textarea id="reqUseCase" placeholder="Tell us briefly about your OCPI 2.2.1 integration goals or timeline…"></textarea>
             </div>
 
-            <button type="submit" id="btnSubmitRequest" class="btn btn-primary" style="width:100%;" disabled>
-              Verify Email &amp; Phone OTP to Submit Request
+            <button type="submit" id="btnSubmitRequest" class="btn btn-primary btn-lg" style="width:100%;">
+              Submit Access Request →
             </button>
           </form>
         </div>
@@ -502,7 +825,10 @@
   </main>
 
   <footer>
-    ChargeRoam · OCPI 2.2.1 Roaming Simulator · Built for EV Charging &amp; Roaming Developers
+    <div class="footer-inner">
+      <span><strong>ChargeRoam</strong> · OCPI 2.2.1 Roaming Simulator</span>
+      <span>Built for EV Charging &amp; Roaming Engineering Teams</span>
+    </div>
   </footer>
 
   <script>
@@ -525,7 +851,6 @@
       syncSubmitButton();
     }
 
-    // Load OTP feature flag from backend
     (async function loadAccessRequestConfig() {
       try {
         const res = await fetch("/api/public/access-requests/config");
@@ -538,7 +863,6 @@
       applyOtpModeUi(false);
     })();
 
-    // If visitor is already authenticated, switch Sign In CTAs to Open Dashboard
     (async function checkAlreadyLoggedIn() {
       try {
         const res = await fetch("/api/auth/me");
@@ -547,7 +871,7 @@
         if (data.authenticated) {
           const navBtn = document.getElementById("navLoginBtn");
           const heroBtn = document.getElementById("heroLoginBtn");
-          if (navBtn) { navBtn.href = "/"; navBtn.textContent = "Open Simulator Dashboard →"; }
+          if (navBtn) { navBtn.href = "/"; navBtn.textContent = "Open Dashboard"; }
           if (heroBtn) { heroBtn.href = "/"; heroBtn.textContent = "Open Simulator Dashboard →"; }
         }
       } catch (_) {}
@@ -579,14 +903,14 @@
       const target = inputEl.value.trim();
       if (!target) {
         statusEl.className = "otp-status err";
-        statusEl.textContent = channel === "email" ? "Please enter your email first." : "Please enter your phone number first.";
+        statusEl.textContent = channel === "email" ? "Please enter your email address first." : "Please enter your phone number first.";
         return;
       }
 
       btn.disabled = true;
       btn.textContent = "Sending…";
       statusEl.className = "otp-status info";
-      statusEl.textContent = "Sending 6-digit OTP…";
+      statusEl.textContent = "Sending 6-digit verification code…";
       previewEl.style.display = "none";
 
       try {
@@ -600,7 +924,7 @@
 
         verifyRow.classList.add("show");
         statusEl.className = "otp-status info";
-        statusEl.textContent = data.message || "OTP sent! Enter the 6-digit code above.";
+        statusEl.textContent = data.message || "OTP sent. Enter the 6-digit code above.";
 
         if (data.devOtp) {
           previewEl.textContent = `Preview Mode OTP (${channel}): ${data.devOtp}`;
@@ -654,16 +978,16 @@
         previewEl.style.display = "none";
         groupEl.classList.add("verified");
         badgeEl.className = "badge ok";
-        badgeEl.textContent = "✓ Verified";
+        badgeEl.textContent = "Verified";
         statusEl.className = "otp-status ok";
-        statusEl.textContent = data.message || "Verified!";
+        statusEl.textContent = data.message || "Verified.";
         syncSubmitButton();
       } catch (err) {
         statusEl.className = "otp-status err";
         statusEl.textContent = err.message;
       } finally {
         btn.disabled = false;
-        btn.textContent = channel === "email" ? "Verify Email" : "Verify Phone";
+        btn.textContent = "Verify";
       }
     }
 
@@ -696,7 +1020,7 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Could not submit access request");
 
-        showFormAlert("ok", `✓ ${data.message} (Reference ID: ${data.request?.id || "Submitted"})`);
+        showFormAlert("ok", `${data.message} (Reference ID: ${data.request?.id || "Submitted"})`);
         document.getElementById("accessRequestForm").style.display = "none";
       } catch (err) {
         showFormAlert("err", err.message);
