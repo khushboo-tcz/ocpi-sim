@@ -352,7 +352,7 @@ function getRequiredPageForPath(pathname) {
  */
 function getRequiredPagesForApi(pathname) {
   const p = String(pathname || "").toLowerCase();
-  if (p.startsWith("/api/admin/users") || p.startsWith("/api/admin/retention") || p.startsWith("/api/admin/activity")) return ["SUPER_ADMIN_ONLY"];
+  if (p.startsWith("/api/admin/users") || p.startsWith("/api/admin/retention") || p.startsWith("/api/admin/activity") || p.startsWith("/api/admin/access-requests")) return ["SUPER_ADMIN_ONLY"];
   if (p.startsWith("/api/emsp/")) return ["emsp"];
   if (p.startsWith("/api/cpo/locations")) return ["cpo-locations", "cpo"];
   if (p.startsWith("/api/cpo/") || p.startsWith("/api/simulation/")) return ["cpo", "cpo-locations"];
@@ -397,8 +397,13 @@ async function authMiddleware(req, res, next) {
     return next();
   }
 
-  // 2. Allow auth API routes
-  if (req.path.startsWith("/api/auth/")) {
+  // 2. Allow auth & public access-request API routes
+  if (req.path.startsWith("/api/auth/") || req.path.startsWith("/api/public/")) {
+    return next();
+  }
+
+  // 2b. Allow public welcome / landing page
+  if (req.path === "/welcome" || req.path === "/welcome.html") {
     return next();
   }
 
@@ -432,6 +437,10 @@ async function authMiddleware(req, res, next) {
         error: "Unauthorized",
         message: "Please log in to access the OCPI Simulator API.",
       });
+    }
+    // Unauthenticated visitors landing on "/" see the public Welcome front page
+    if (req.path === "/" || req.path === "/index.html") {
+      return res.redirect("/welcome");
     }
     const returnUrl = encodeURIComponent(req.originalUrl || "/");
     return res.redirect(`/login?returnUrl=${returnUrl}`);

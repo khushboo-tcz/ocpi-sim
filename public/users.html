@@ -282,6 +282,44 @@
           </div>
         </section>
 
+        <!-- Developer Access Requests Queue (Super Admin Only) -->
+        <section class="panel" style="margin-top: 22px;" id="accessRequestsSection">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">📩 Developer Access Requests <span id="pendingRequestsBadge" class="badge neutral" style="margin-left:6px;">0 pending</span></h2>
+              <div class="panel-subtitle">OTP-verified access requests submitted from the public <code>/welcome</code> page — click <strong>Create Account</strong> to onboard and approve</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <select id="reqStatusFilter" onchange="loadAccessRequests()" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;font-weight:600;background:#fff;">
+                <option value="ALL">All Statuses</option>
+                <option value="PENDING">Pending Only</option>
+                <option value="APPROVED">Approved</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+              <button class="btn-outline" onclick="loadAccessRequests()">🔄 Refresh</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Requester</th>
+                  <th>Verified Contact</th>
+                  <th>Organization &amp; Role</th>
+                  <th>Use Case / Notes</th>
+                  <th>Status</th>
+                  <th>Submitted</th>
+                  <th style="text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="accessRequestsTableBody">
+                <tr><td colspan="7" class="empty-state">Loading access requests…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <!-- Background Data Retention & Daily Cleanup Scheduler (Super Admin Only) -->
         <section class="panel" style="margin-top: 22px;">
           <div class="panel-header">
@@ -599,6 +637,17 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Operation failed");
+        if (!editId && activeAccessRequestId) {
+          try {
+            await fetch(`/api/admin/access-requests/${encodeURIComponent(activeAccessRequestId)}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status: "APPROVED", createdUsername: payload.username }),
+            });
+          } catch (_) {}
+          activeAccessRequestId = null;
+          loadAccessRequests();
+        }
         showBanner("ok", data.message || "Saved.");
         closeUserModal();
         loadUsers();
@@ -608,6 +657,106 @@
         btn.disabled = false;
       }
     });
+
+    let accessRequestsCache = [];
+    let activeAccessRequestId = null;
+
+    async function loadAccessRequests() {
+      const tbody = document.getElementById("accessRequestsTableBody");
+      const statusFilter = document.getElementById("reqStatusFilter")?.value || "ALL";
+      try {
+        const res = await fetch(`/api/admin/access-requests?status=${encodeURIComponent(statusFilter)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to load access requests");
+        accessRequestsCache = data.requests || [];
+        const pendingCount = data.counts?.pending ?? 0;
+        const badge = document.getElementById("pendingRequestsBadge");
+        if (badge) {
+          badge.textContent = `${pendingCount} pending`;
+          badge.className = "badge " + (pendingCount > 0 ? "info" : "neutral");
+        }
+
+        if (!accessRequestsCache.length) {
+          tbody.innerHTML = `<tr><td colspan="7" class="empty-state">No access requests found. Visitors can submit requests from <a href="/welcome" target="_blank">/welcome</a>.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = accessRequestsCache.map((r) => {
+          const stBadge = r.status === "APPROVED"
+            ? `<span class="badge ok">APPROVED</span>${r.createdUsername ? `<div style="font-size:11px;color:#475569;margin-top:3px;font-family:monospace;">@${esc(r.createdUsername)}</div>` : ""}`
+            : r.status === "REJECTED"
+            ? `<span class="badge bad">REJECTED</span>`
+            : `<span class="badge info">PENDING</span>`;
+
+          const dt = r.createdAt ? new Date(r.createdAt).toLocaleString() : "—";
+          return `<tr>
+            <td><strong>${esc(r.fullName)}</strong></td>
+            <td>
+              <div style="font-size:12.5px;">${esc(r.email)} ${r.emailVerified ? `<span class="badge ok" style="font-size:10px;padding:1px 6px;">✓ OTP</span>` : ""}</div>
+              <div style="font-size:12px;color:#475569;margin-top:2px;">${esc(r.phone)} ${r.phoneVerified ? `<span class="badge ok" style="font-size:10px;padding:1px 6px;">✓ OTP</span>` : ""}</div>
+            </td>
+            <td>
+              <div style="font-weight:600;">${esc(r.organization || "—")}</div>
+              <span class="badge neutral" style="margin-top:3px;">${esc(r.intendedRole || "BOTH")}</span>
+            </td>
+            <td style="max-width:240px;font-size:12px;color:#475569;">${esc(r.useCase || "—")}</td>
+            <td>${stBadge}</td>
+            <td style="font-size:11.5px;color:#64748b;white-space:nowrap;">${esc(dt)}</td>
+            <td style="text-align:right;white-space:nowrap;">
+              ${r.status === "PENDING" ? `<button class="btn-outline" style="color:#16a34a;border-color:#bbf7d0;" onclick="createAccountFromRequest('${esc(r.id)}')">✓ Create Account</button> ` : ""}
+              ${r.status === "PENDING" ? `<button class="btn-outline" style="color:#b45309;border-color:#fde68a;" onclick="updateAccessRequestStatus('${esc(r.id)}', 'REJECTED')">✕ Reject</button> ` : ""}
+              <button class="btn-danger" onclick="deleteAccessRequest('${esc(r.id)}')">Delete</button>
+            </td>
+          </tr>`;
+        }).join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" class="empty-state" style="color:var(--bad);">${esc(err.message)}</td></tr>`;
+      }
+    }
+
+    function createAccountFromRequest(reqId) {
+      const r = accessRequestsCache.find((x) => String(x.id) === String(reqId));
+      if (!r) return;
+      activeAccessRequestId = r.id;
+      openUserModal(null);
+      const suggestedUsername = String(r.email || r.fullName || "")
+        .split("@")[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]/g, "")
+        .slice(0, 24);
+      document.getElementById("uUsername").value = suggestedUsername || "";
+      document.getElementById("uDisplayName").value = r.organization ? `${r.fullName} (${r.organization})` : r.fullName;
+      document.getElementById("uPassword").focus();
+    }
+
+    async function updateAccessRequestStatus(reqId, status) {
+      try {
+        const res = await fetch(`/api/admin/access-requests/${encodeURIComponent(reqId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Update failed");
+        showBanner("ok", data.message || `Request marked as ${status}.`);
+        loadAccessRequests();
+      } catch (err) {
+        showBanner("bad", err.message);
+      }
+    }
+
+    async function deleteAccessRequest(reqId) {
+      if (!confirm("Delete this access request permanently?")) return;
+      try {
+        const res = await fetch(`/api/admin/access-requests/${encodeURIComponent(reqId)}`, { method: "DELETE" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Delete failed");
+        showBanner("ok", data.message || "Access request deleted.");
+        loadAccessRequests();
+      } catch (err) {
+        showBanner("bad", err.message);
+      }
+    }
 
     async function toggleUserActive(id, nextActive) {
       try {
@@ -749,6 +898,7 @@
     }
 
     loadUsers();
+    loadAccessRequests();
     loadRetentionPolicy();
   </script>
 </body>

@@ -31,6 +31,7 @@ const uiRoutes = require("./src/routes/uiRoutes");
 const authRoutes = require("./src/routes/authRoutes");
 const userAdminRoutes = require("./src/routes/userAdminRoutes");
 const userActivityRoutes = require("./src/routes/userActivityRoutes");
+const { publicAccessRequestRouter, adminAccessRequestRouter } = require("./src/routes/accessRequestRoutes");
 const bugRoutes = require("./src/routes/bugRoutes");
 const { authMiddleware, isAuthenticated } = require("./src/services/authService");
 const { userActivityMiddleware } = require("./src/services/userActivityService");
@@ -40,8 +41,12 @@ const app = express();
 app.use(express.json({ limit: "8mb" }));
 app.use(express.urlencoded({ extended: true, limit: "8mb" }));
 
-// Public Auth APIs & Login Screen (accessible without pre-existing session)
+// Public Auth APIs, Access Request OTP APIs, Welcome Front Page & Login Screen
 app.use("/api/auth", authRoutes);
+app.use("/api/public/access-requests", publicAccessRequestRouter);
+
+app.get("/welcome", (req, res) => res.sendFile(path.join(__dirname, "public", "welcome.html")));
+app.get("/welcome.html", (req, res) => res.sendFile(path.join(__dirname, "public", "welcome.html")));
 
 app.get("/login", (req, res) => {
   if (isAuthenticated(req)) {
@@ -240,6 +245,7 @@ app.use("/ocpi/emsp/2.2", emspRoutes);
 // 4. Simulator UI & Internal Management APIs
 app.use("/api/admin/users", userAdminRoutes);
 app.use("/api/admin/activity", userActivityRoutes);
+app.use("/api/admin/access-requests", adminAccessRequestRouter);
 app.use("/api/bugs", bugRoutes);
 app.use("/api", uiRoutes);
 
