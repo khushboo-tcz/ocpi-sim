@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test Execution · ChargeRoam CertLab</title>
+  <link rel="stylesheet" href="/certification/css/cert-theme.css" />
+  <script src="/certification/js/cert-api.js"></script>
+  <script src="/certification/js/cert-layout.js"></script>
+</head>
+<body>
+  <div id="certShell" class="cert-shell">
+    <div class="cert-main">
+      <header class="cert-topbar">
+        <div>
+          <h1 id="certPageTitle">Test Execution Console</h1>
+          <p id="certPageSubtitle">Run automated OCPI 2.2.1 compliance suites against any client project</p>
+        </div>
+      </header>
+      <main class="cert-content">
+        <div class="card">
+          <div class="toolbar">
+            <select id="projSelect" style="min-width:300px"><option value="">Select Certification Project…</option></select>
+            <button class="btn btn-secondary" id="openProjBtn" disabled>Open Project Tabs</button>
+            <button class="btn btn-primary" id="runAllBtn" disabled>▶ Run All Applicable Tests</button>
+          </div>
+          <div id="execOutput"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script>
+    (async () => {
+      const user = await initCertLayout({ active: "execute", title: "Test Execution Console", subtitle: "Select a project to run full or module-wise OCPI 2.2.1 compliance checks" });
+      if (!user) return;
+      const projData = await CertAPI.request("/projects");
+      const sel = document.getElementById("projSelect");
+      projData.projects.forEach(p => {
+        const o = document.createElement("option");
+        o.value = p._id;
+        o.textContent = `${p.assessmentId} — ${p.clientInfo.companyName} (${p.ocpiConfig.role})`;
+        sel.appendChild(o);
+      });
+      sel.onchange = () => {
+        const ok = Boolean(sel.value);
+        document.getElementById("openProjBtn").disabled = !ok;
+        document.getElementById("runAllBtn").disabled = !ok;
+      };
+      document.getElementById("openProjBtn").onclick = () => location.href = `/certification/projects/${sel.value}`;
+      document.getElementById("runAllBtn").onclick = async () => {
+        const id = sel.value;
+        if (!id) return;
+        document.getElementById("execOutput").innerHTML = `<div class="empty">Running test suite against client endpoints…</div>`;
+        try {
+          const res = await CertAPI.request(`/projects/${id}/execute`, { method: "POST", body: JSON.stringify({}) });
+          document.getElementById("execOutput").innerHTML = `
+            <p><strong>Run ID:</strong> <span class="mono">${CertAPI.esc(res.runId)}</span> · <strong>Executed:</strong> ${res.executedCount} · <strong>Compliance:</strong> ${res.score.overall.compliancePct}% · ${CertAPI.badge(res.score.recommendedDecision)}</p>
+            <div class="table-wrap"><table><thead><tr><th>Test ID</th><th>Module</th><th>Status</th><th>HTTP / OCPI</th><th>Duration</th><th>Summary</th></tr></thead><tbody>` +
+            res.results.map(r => `<tr><td class="mono">${CertAPI.esc(r.testCaseId)}</td><td>${CertAPI.esc(r.module)}</td><td>${CertAPI.badge(r.status)}</td><td class="mono">${r.response?.httpStatus ?? "—"} / ${r.response?.ocpiStatus ?? "—"}</td><td>${r.durationMs ?? "—"}ms</td><td>${CertAPI.esc(r.actualSummary)}</td></tr>`).join("") + `</tbody></table></div>`;
+        } catch (err) {
+          document.getElementById("execOutput").innerHTML = `<div class="empty" style="color:var(--fail)">${CertAPI.esc(err.message)}</div>`;
+        }
+      };
+    })();
+  </script>
+</body>
+</html>

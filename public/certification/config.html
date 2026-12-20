@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Configuration · ChargeRoam CertLab</title>
+  <link rel="stylesheet" href="/certification/css/cert-theme.css" />
+  <script src="/certification/js/cert-api.js"></script>
+  <script src="/certification/js/cert-layout.js"></script>
+</head>
+<body>
+  <div id="certShell" class="cert-shell">
+    <div class="cert-main">
+      <header class="cert-topbar">
+        <div>
+          <h1 id="certPageTitle">Certification Configuration</h1>
+          <p id="certPageSubtitle">Configurable scoring methodology, decision thresholds, issuer branding &amp; OCPI versions</p>
+        </div>
+      </header>
+      <main class="cert-content" id="configContainer"></main>
+    </div>
+  </div>
+  <script>
+    (async () => {
+      const user = await initCertLayout({ active: "config", title: "Configuration", subtitle: "Manage OCPI certification scoring formulas, decision thresholds & global settings" });
+      if (!user) return;
+      const data = await CertAPI.request("/config");
+      const container = document.getElementById("configContainer");
+      container.innerHTML = data.configs.map(c => `
+        <div class="card">
+          <div class="card-header">
+            <div><h3 class="card-title mono">${CertAPI.esc(c.key)}</h3><div class="muted" style="font-size:12px">${CertAPI.esc(c.description || "")}</div></div>
+            <button class="btn btn-primary btn-sm" onclick="saveCfg('${CertAPI.esc(c.key)}')">Save Changes</button>
+          </div>
+          <textarea id="cfg-${CertAPI.esc(c.key)}" class="mono" style="width:100%;min-height:170px">${CertAPI.esc(JSON.stringify(c.value, null, 2))}</textarea>
+        </div>
+      `).join("");
+
+      window.saveCfg = async (key) => {
+        try {
+          const raw = document.getElementById(`cfg-${key}`).value;
+          const value = JSON.parse(raw);
+          await CertAPI.request(`/config/${key}`, { method: "PUT", body: JSON.stringify({ value }) });
+          CertAPI.toast(`Saved "${key}"`, "success");
+        } catch (err) {
+          CertAPI.toast(err.message, "error");
+        }
+      };
+    })();
+  </script>
+</body>
+</html>

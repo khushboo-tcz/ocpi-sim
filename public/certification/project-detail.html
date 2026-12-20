@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project Details · ChargeRoam CertLab</title>
+  <link rel="stylesheet" href="/certification/css/cert-theme.css" />
+  <script src="/certification/js/cert-api.js"></script>
+  <script src="/certification/js/cert-layout.js"></script>
+</head>
+<body>
+  <div id="certShell" class="cert-shell">
+    <div class="cert-main">
+      <header class="cert-topbar">
+        <div>
+          <h1 id="certPageTitle">Loading project…</h1>
+          <p id="certPageSubtitle"></p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-secondary" id="runConnBtn">Test Connectivity</button>
+          <button class="btn btn-primary" id="runAllBtn">▶ Run Applicable Suite</button>
+          <button class="btn btn-secondary" id="genReportBtn">Generate Report</button>
+        </div>
+      </header>
+      <main class="cert-content">
+        <div class="tabs" id="tabsBar">
+          <button class="tab-btn active" data-tab="overview">Overview</button>
+          <button class="tab-btn" data-tab="config">Client Configuration</button>
+          <button class="tab-btn" data-tab="connectivity">Connectivity</button>
+          <button class="tab-btn" data-tab="testcases">Test Cases</button>
+          <button class="tab-btn" data-tab="results">Execution Results</button>
+          <button class="tab-btn" data-tab="issues">Issues &amp; RCA</button>
+          <button class="tab-btn" data-tab="reports">Reports</button>
+          <button class="tab-btn" data-tab="audit">Audit History</button>
+        </div>
+
+        <div class="tab-panel active" id="tab-overview"></div>
+        <div class="tab-panel" id="tab-config"></div>
+        <div class="tab-panel" id="tab-connectivity"></div>
+        <div class="tab-panel" id="tab-testcases"></div>
+        <div class="tab-panel" id="tab-results"></div>
+        <div class="tab-panel" id="tab-issues"></div>
+        <div class="tab-panel" id="tab-reports"></div>
+        <div class="tab-panel" id="tab-audit"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Inspect / Manual Result Modal -->
+  <div class="modal-backdrop" id="detailModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="detailModalTitle">Test Details</h3>
+        <button class="btn btn-secondary btn-sm" onclick="document.getElementById('detailModal').classList.remove('open')">✕</button>
+      </div>
+      <div id="detailModalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    const projectId = location.pathname.split("/").filter(Boolean).pop();
+    let currentData = null;
+
+    // Tab switching
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+      });
+    });
+
+    function openDetailModal(title, html) {
+      document.getElementById("detailModalTitle").textContent = title;
+      document.getElementById("detailModalBody").innerHTML = html;
+      document.getElementById("detailModal").classList.add("open");
+    }
+
+    async function loadProject() {
+      const data = await CertAPI.request(`/projects/${projectId}`);
+      currentData = data;
+      const p = data.project;
+      const ov = data.score.overall;
+      document.getElementById("certPageTitle").textContent = `${p.assessmentId} · ${p.clientInfo.companyName}`;
+      document.getElementById("certPageSubtitle").textContent = `OCPI ${p.ocpiConfig.version} · ${p.ocpiConfig.role} · ${p.ocpiConfig.countryCode}/${p.ocpiConfig.partyId} · ${p.ocpiConfig.environment}`;
+
+      // 1. Overview Tab
+      document.getElementById("tab-overview").innerHTML = `
+        <div class="stats-grid">
+          <div class="stat-card"><div class="stat-label">Compliance Score</div><div class="stat-value" style="color:var(--accent)">${ov.compliancePct}%</div><div class="stat-sub">Coverage: ${ov.executionCoveragePct}% (${ov.executed}/${ov.applicable})</div></div>
+          <div class="stat-card"><div class="stat-label">Decision</div><div style="margin-top:8px">${CertAPI.badge(data.score.recommendedDecision)}</div><div class="stat-sub">${CertAPI.esc(data.score.decisionReasons[0] || "")}</div></div>
+          <div class="stat-card"><div class="stat-label">Pass / Fail / Warn</div><div class="stat-value">${ov.pass} / <span style="color:var(--fail)">${ov.fail}</span> / <span style="color:var(--warn)">${ov.warning}</span></div><div class="stat-sub">Blocked: ${ov.blocked} · N/A: ${ov.notApplicable}</div></div>
+          <div class="stat-card"><div class="stat-label">Breaking Issues</div><div class="stat-value" style="color:${ov.criticalIssues ? "var(--fail)" : "var(--pass)"}">${ov.criticalIssues}</div><div class="stat-sub">High: ${ov.highIssues} · Medium: ${ov.mediumIssues}</div></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Module-wise Compliance Breakdown</h3><span class="muted" style="font-size:11.5px">${CertAPI.esc(data.score.methodology.formula)}</span></div>
+          <div class="table-wrap"><table><thead><tr><th>Module</th><th>Applicable</th><th>Executed</th><th>Pass</th><th>Fail</th><th>Warn</th><th>Crit</th><th>Score</th><th>Action</th></tr></thead><tbody>
+          ${data.score.modules.map(m => `
+            <tr>
+              <td><strong>${CertAPI.esc(m.module)}</strong></td>
+              <td>${m.applicable}</td><td>${m.executed}</td>
+              <td style="color:var(--pass)">${m.pass}</td>
+              <td style="color:var(--fail)">${m.fail}</td>
+              <td style="color:var(--warn)">${m.warning}</td>
+              <td>${m.criticalIssues}</td>
+              <td><strong>${m.compliancePct}%</strong><div class="progress" style="width:90px;margin-top:3px"><div class="progress-fill" style="width:${m.compliancePct}%"></div></div></td>
+              <td>${CertAPI.hasPerm("tests:execute") ? `<button class="btn btn-secondary btn-sm" onclick="runModule('${CertAPI.esc(m.module)}')">Run Module</button>` : ""}</td>
+            </tr>`).join("")}
+          </tbody></table></div>
+        </div>
+      `;
+
+      // 2. Client Configuration Tab
+      const ac = p.ocpiConfig.authConfig || {};
+      document.getElementById("tab-config").innerHTML = `
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">OCPI Connection &amp; Encrypted Tokens</h3><span class="badge b-info">Tokens AES-256-GCM Encrypted</span></div>
+          <div class="grid-2">
+            <div>
+              <p><strong>Company:</strong> ${CertAPI.esc(p.clientInfo.companyName)}</p>
+              <p><strong>Contact:</strong> ${CertAPI.esc(p.clientInfo.contactName || "—")} (${CertAPI.esc(p.clientInfo.contactEmail || "—")})</p>
+              <p><strong>Role / Version:</strong> ${CertAPI.esc(p.ocpiConfig.role)} / OCPI ${CertAPI.esc(p.ocpiConfig.version)}</p>
+              <p><strong>Base URL:</strong> <span class="mono">${CertAPI.esc(p.ocpiConfig.baseUrl)}</span></p>
+              <p><strong>Versions URL:</strong> <span class="mono">${CertAPI.esc(p.ocpiConfig.versionsUrl)}</span></p>
+              <p><strong>Credentials URL:</strong> <span class="mono">${CertAPI.esc(p.ocpiConfig.credentialsUrl || "Auto-discovered")}</span></p>
+            </div>
+            <div>
+              <p><strong>Token Encoding:</strong> ${CertAPI.esc(ac.tokenHeaderEncoding || "BASE64")}</p>
+              <p><strong>Token A:</strong> <span class="mono">${CertAPI.esc(ac.tokenAPreview || "Not set")}</span></p>
+              <p><strong>Token B:</strong> <span class="mono">${CertAPI.esc(ac.tokenBPreview || "Not set")}</span></p>
+              <p><strong>Token C (Active):</strong> <span class="mono">${CertAPI.esc(ac.tokenCPreview || "Not set")}</span></p>
+              <p><strong>Mock Counterparty Path:</strong> <span class="mono">/ocpi-cert/${p._id}/${CertAPI.esc(p.ocpiConfig.callbackRunToken)}</span></p>
+            </div>
+          </div>
+          ${CertAPI.hasPerm("projects:edit") || CertAPI.hasPerm("projects:edit_assigned") ? `
+          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
+          <form id="updateCredForm" class="grid-3" style="gap:10px;align-items:end">
+            <div class="form-group"><label>Update Token A</label><input name="tokenA" type="password" placeholder="Leave blank to keep" /></div>
+            <div class="form-group"><label>Update Token B</label><input name="tokenB" type="password" placeholder="Leave blank to keep" /></div>
+            <div class="form-group"><label>Update Token C</label><input name="tokenC" type="password" placeholder="Leave blank to keep" /></div>
+            <div class="form-group"><label>Callback Base URL</label><input name="callbackBaseUrl" value="${CertAPI.esc(p.ocpiConfig.callbackBaseUrl || "")}" placeholder="https://public-host" /></div>
+            <div class="form-group"><button class="btn btn-primary" type="submit">Save Updated Config</button></div>
+          </form>` : ""}
+        </div>
+      `;
+      document.getElementById("updateCredForm")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        await CertAPI.request(`/projects/${projectId}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            ocpiConfig: {
+              callbackBaseUrl: fd.get("callbackBaseUrl"),
+              authConfig: { tokenA: fd.get("tokenA"), tokenB: fd.get("tokenB"), tokenC: fd.get("tokenC") },
+            },
+          }),
+        });
+        CertAPI.toast("Configuration updated securely.", "success");
+        loadProject();
+      });
+
+      // 3. Connectivity Tab
+      const lc = p.lastConnectivityCheck || {};
+      document.getElementById("tab-connectivity").innerHTML = `
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">10-Point OCPI Connectivity Preflight</h3>
+            <div>${CertAPI.badge(lc.overallStatus || "NOT_RUN")} <span class="muted">${lc.checkedAt ? CertAPI.fmtDate(lc.checkedAt) : ""}</span></div>
+          </div>
+          ${(lc.checks || []).length
+            ? `<table><thead><tr><th>Check</th><th>Status</th><th>Details</th></tr></thead><tbody>` +
+              lc.checks.map(c => `<tr><td><strong>${CertAPI.esc(c.name)}</strong></td><td>${CertAPI.badge(c.status)}</td><td>${CertAPI.esc(c.message)}</td></tr>`).join("") + `</tbody></table>`
+            : `<div class="empty">Click <strong>Test Connectivity</strong> above to validate /versions, auth, token rules, schema, and endpoint discovery.</div>`}
+        </div>
+        <div class="card">
+          <h3 class="card-title" style="margin-bottom:10px">Discovered Endpoints (${(p.ocpiConfig.discoveredEndpoints || []).length})</h3>
+          ${(p.ocpiConfig.discoveredEndpoints || []).length
+            ? `<table><thead><tr><th>Module</th><th>Role</th><th>URL</th></tr></thead><tbody>` +
+              p.ocpiConfig.discoveredEndpoints.map(e => `<tr><td class="mono">${CertAPI.esc(e.identifier)}</td><td>${CertAPI.badge(e.role)}</td><td class="mono">${CertAPI.esc(e.url)}</td></tr>`).join("") + `</tbody></table>`
+            : `<div class="empty">No endpoints discovered yet.</div>`}
+        </div>
+      `;
+
+      // 4. Test Cases Tab
+      const modules = [...new Set(data.matrix.map(m => m.testCase.module))];
+      document.getElementById("tab-testcases").innerHTML = `
+        <div class="card">
+          <div class="toolbar">
+            <select id="tcModFilter"><option value="">All Modules</option>${modules.map(m => `<option>${CertAPI.esc(m)}</option>`).join("")}</select>
+            <select id="tcStatusFilter"><option value="">All Statuses</option><option>PASS</option><option>FAIL</option><option>WARNING</option><option>BLOCKED</option><option>NOT_APPLICABLE</option><option>NOT_EXECUTED</option></select>
+          </div>
+          <div class="table-wrap" id="tcTableWrap"></div>
+        </div>
+      `;
+      function renderTcTable() {
+        const mf = document.getElementById("tcModFilter").value;
+        const sf = document.getElementById("tcStatusFilter").value;
+        const rows = data.matrix.filter(m => (!mf || m.testCase.module === mf) && (!sf || m.status === sf));
+        document.getElementById("tcTableWrap").innerHTML = `<table><thead><tr><th>Test ID</th><th>Module</th><th>Title</th><th>Type</th><th>Prio</th><th>Status</th><th>Attempts</th><th>Actions</th></tr></thead><tbody>` +
+          rows.map(m => `
+            <tr>
+              <td class="mono"><strong>${CertAPI.esc(m.testCase.testCaseId)}</strong></td>
+              <td>${CertAPI.esc(m.testCase.module)}</td>
+              <td>${CertAPI.esc(m.testCase.title)}</td>
+              <td><span class="badge b-neutral">${CertAPI.esc(m.testCase.executionType)}</span></td>
+              <td>${CertAPI.badge(m.severity)}</td>
+              <td>${CertAPI.badge(m.status)}</td>
+              <td>${m.attemptCount}</td>
+              <td style="white-space:nowrap">
+                ${CertAPI.hasPerm("tests:execute") ? `<button class="btn btn-primary btn-sm" onclick="runSingle('${m.testCase.testCaseId}')">Run</button> <button class="btn btn-secondary btn-sm" onclick="openManual('${m.testCase.testCaseId}')">Mark</button>` : ""}
+                ${m.latestExecution ? `<button class="btn btn-secondary btn-sm" onclick="inspectExec('${m.latestExecution.executionId}')">View</button>` : ""}
+              </td>
+            </tr>`).join("") + `</tbody></table>`;
+      }
+      document.getElementById("tcModFilter").onchange = renderTcTable;
+      document.getElementById("tcStatusFilter").onchange = renderTcTable;
+      renderTcTable();
+
+      // 5. Execution Results Tab
+      const executed = data.matrix.filter(m => m.latestExecution);
+      document.getElementById("tab-results").innerHTML = executed.length
+        ? `<div class="card"><div class="table-wrap"><table><thead><tr><th>Test ID</th><th>Module</th><th>HTTP / OCPI</th><th>Duration</th><th>Status</th><th>Summary</th><th></th></tr></thead><tbody>` +
+          executed.map(m => {
+            const ex = m.latestExecution;
+            return `<tr>
+              <td class="mono">${CertAPI.esc(ex.testCaseId)}</td>
+              <td>${CertAPI.esc(ex.module)}</td>
+              <td class="mono">${ex.response?.httpStatus ?? "—"} / ${ex.response?.ocpiStatus ?? "—"}</td>
+              <td>${ex.durationMs ?? "—"}ms</td>
+              <td>${CertAPI.badge(ex.status)}</td>
+              <td>${CertAPI.esc(ex.actualSummary)}</td>
+              <td><button class="btn btn-secondary btn-sm" onclick="inspectExec('${ex.executionId}')">Inspect</button></td>
+            </tr>`;
+          }).join("") + `</tbody></table></div></div>`
+        : `<div class="card empty">No test executions yet.</div>`;
+
+      // 6. Issues & RCA Tab
+      const issuesData = await CertAPI.request(`/issues?projectId=${projectId}`);
+      document.getElementById("tab-issues").innerHTML = issuesData.issues.length
+        ? issuesData.issues.map(i => `
+            <div class="card">
+              <div class="card-header">
+                <div>${CertAPI.badge(i.severity)} ${i.isBreaking ? '<span class="badge b-critical">BREAKING</span>' : ""} <strong class="mono">${CertAPI.esc(i.testCaseId)}</strong> — ${CertAPI.esc(i.testCaseSnapshot?.title || "")}</div>
+                <span class="badge b-neutral">${CertAPI.esc(i.issueLifecycle)}</span>
+              </div>
+              <p><strong>What failed:</strong> ${CertAPI.esc(i.findings?.whyFailed || i.actualSummary)}</p>
+              <p><strong>Root Cause:</strong> ${CertAPI.esc(i.findings?.rootCause || "—")}</p>
+              <p><strong>Recommendation:</strong> ${CertAPI.esc(i.findings?.recommendation || "—")}</p>
+              <p class="muted" style="font-size:12px"><strong>Spec:</strong> ${CertAPI.esc(i.findings?.violatedSpec || "—")}</p>
+            </div>`).join("")
+        : `<div class="card empty">No failed or warning issues found yet.</div>`;
+
+      // 7. Reports Tab
+      document.getElementById("tab-reports").innerHTML = `
+        <div class="card">
+          <div class="table-wrap">${data.reports.length
+            ? `<table><thead><tr><th>Report ID</th><th>Certificate #</th><th>Version</th><th>Decision</th><th>Status</th><th>Exports</th><th>Actions</th></tr></thead><tbody>` +
+              data.reports.map(r => `
+                <tr>
+                  <td class="mono">${CertAPI.esc(r.reportId)}</td>
+                  <td class="mono">${CertAPI.esc(r.certificateNumber)}</td>
+                  <td>v${r.versionNumber}</td>
+                  <td>${CertAPI.badge(r.decision)}</td>
+                  <td>${CertAPI.badge(r.status)}</td>
+                  <td>
+                    <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/pdf">PDF</a>
+                    <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/excel">Excel</a>
+                    <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/md">MD</a>
+                  </td>
+                  <td>
+                    ${r.status === "DRAFT" && CertAPI.hasPerm("reports:generate") ? `<button class="btn btn-secondary btn-sm" onclick="workflowReport('${r.reportId}','SUBMIT')">Submit</button>` : ""}
+                    ${CertAPI.hasPerm("reports:approve") && r.status !== "APPROVED" ? `<button class="btn btn-primary btn-sm" onclick="workflowReport('${r.reportId}','APPROVE')">Approve</button>` : ""}
+                  </td>
+                </tr>`).join("") + `</tbody></table>`
+            : `<div class="empty">No reports generated yet. Click <strong>Generate Report</strong> above.</div>`}
+          </div>
+        </div>
+      `;
+
+      // 8. Audit History Tab
+      document.getElementById("tab-audit").innerHTML = `
+        <div class="card"><div class="table-wrap">${data.auditLogs.length
+          ? `<table><thead><tr><th>Time</th><th>Category</th><th>Action</th><th>Summary</th><th>User</th></tr></thead><tbody>` +
+            data.auditLogs.map(a => `<tr><td class="muted">${CertAPI.fmtDate(a.createdAt)}</td><td><span class="badge b-neutral">${CertAPI.esc(a.category)}</span></td><td class="mono">${CertAPI.esc(a.action)}</td><td>${CertAPI.esc(a.summary)}</td><td>${CertAPI.esc(a.username)}</td></tr>`).join("") + `</tbody></table>`
+          : `<div class="empty">No audit logs yet.</div>`}
+        </div></div>
+      `;
+    }
+
+    window.runModule = async (mod) => {
+      try {
+        CertAPI.toast(`Running ${mod} tests…`);
+        const res = await CertAPI.request(`/projects/${projectId}/execute`, {
+          method: "POST",
+          body: JSON.stringify({ module: mod }),
+        });
+        CertAPI.toast(`Executed ${res.executedCount} test(s). Score: ${res.score.overall.compliancePct}%`, "success");
+        loadProject();
+      } catch (err) { CertAPI.toast(err.message, "error"); }
+    };
+
+    window.runSingle = async (tcId) => {
+      try {
+        CertAPI.toast(`Running ${tcId}…`);
+        const res = await CertAPI.request(`/projects/${projectId}/execute`, {
+          method: "POST",
+          body: JSON.stringify({ testCaseIds: [tcId] }),
+        });
+        const r = res.results[0];
+        CertAPI.toast(`${tcId}: ${r.status}`, r.status === "PASS" ? "success" : "error");
+        loadProject();
+      } catch (err) { CertAPI.toast(err.message, "error"); }
+    };
+
+    window.openManual = (tcId) => {
+      openDetailModal(`Record Manual Result · ${tcId}`, `
+        <form id="manualForm">
+          <div class="form-group"><label>Result Status</label><select name="status"><option>PASS</option><option>FAIL</option><option>WARNING</option><option>BLOCKED</option><option>NOT_APPLICABLE</option></select></div>
+          <div class="form-group"><label>Actual Behaviour Summary</label><input name="actualSummary" required placeholder="Observed response or behavior" /></div>
+          <div class="form-group"><label>Technical Remarks / Evidence Notes</label><textarea name="remarks" placeholder="Include logs, screenshots ref, ticket IDs, etc."></textarea></div>
+          <button type="submit" class="btn btn-primary">Save Manual Result</button>
+        </form>
+      `);
+      document.getElementById("manualForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        await CertAPI.request(`/projects/${projectId}/executions/manual`, {
+          method: "POST",
+          body: JSON.stringify({
+            testCaseId: tcId,
+            status: fd.get("status"),
+            actualSummary: fd.get("actualSummary"),
+            remarks: fd.get("remarks"),
+          }),
+        });
+        document.getElementById("detailModal").classList.remove("open");
+        CertAPI.toast(`Recorded result for ${tcId}`, "success");
+        loadProject();
+      };
+    };
+
+    window.inspectExec = (executionId) => {
+      const m = currentData.matrix.find(x => x.latestExecution?.executionId === executionId);
+      if (!m) return;
+      const ex = m.latestExecution;
+      openDetailModal(`${ex.testCaseId} · ${ex.status}`, `
+        <p>${CertAPI.badge(ex.status)} ${CertAPI.badge(ex.severity)} <span class="muted">Run #${ex.runNumber} · ${ex.durationMs ?? "—"}ms · ${CertAPI.fmtDate(ex.executedAt)}</span></p>
+        <h4>Validation Checks</h4>
+        <table><thead><tr><th>Rule</th><th>Status</th><th>Details</th></tr></thead><tbody>
+        ${(ex.validationResults || []).map(v => `<tr><td>${CertAPI.esc(v.rule)}</td><td>${CertAPI.badge(v.status)}</td><td>${CertAPI.esc(v.message)}</td></tr>`).join("")}
+        </tbody></table>
+        <h4 style="margin-top:12px">Request (Masked)</h4>
+        <pre class="json-box">${CertAPI.esc(JSON.stringify(ex.request, null, 2))}</pre>
+        <h4>Response (Masked)</h4>
+        <pre class="json-box">${CertAPI.esc(JSON.stringify(ex.response, null, 2))}</pre>
+        ${ex.findings?.rootCause ? `<p><strong>Root Cause:</strong> ${CertAPI.esc(ex.findings.rootCause)}</p>` : ""}
+        ${ex.findings?.recommendation ? `<p><strong>Recommendation:</strong> ${CertAPI.esc(ex.findings.recommendation)}</p>` : ""}
+      `);
+    };
+
+    window.workflowReport = async (reportId, action) => {
+      const comment = prompt(`Optional comment for ${action}:`) || "";
+      await CertAPI.request(`/reports/${reportId}/workflow`, {
+        method: "POST",
+        body: JSON.stringify({ action, comment }),
+      });
+      CertAPI.toast(`Report ${action} completed.`, "success");
+      loadProject();
+    };
+
+    (async () => {
+      const user = await initCertLayout({ active: "projects", title: "Project Details" });
+      if (!user) return;
+      if (!CertAPI.hasPerm("connectivity:run")) document.getElementById("runConnBtn").style.display = "none";
+      if (!CertAPI.hasPerm("tests:execute")) document.getElementById("runAllBtn").style.display = "none";
+      if (!CertAPI.hasPerm("reports:generate")) document.getElementById("genReportBtn").style.display = "none";
+
+      document.getElementById("runConnBtn").onclick = async () => {
+        try {
+          CertAPI.toast("Running 10-point connectivity check…");
+          const res = await CertAPI.request(`/projects/${projectId}/connectivity`, { method: "POST" });
+          CertAPI.toast(res.connectivity.summary, res.connectivity.overallStatus === "FAIL" ? "error" : "success");
+          await loadProject();
+          document.querySelector('[data-tab="connectivity"]').click();
+        } catch (err) { CertAPI.toast(err.message, "error"); }
+      };
+
+      document.getElementById("runAllBtn").onclick = async () => {
+        if (!confirm("Execute all applicable automated/semi-automated tests against this client?")) return;
+        try {
+          CertAPI.toast("Executing full applicable test suite…");
+          const res = await CertAPI.request(`/projects/${projectId}/execute`, { method: "POST", body: JSON.stringify({}) });
+          CertAPI.toast(`Completed ${res.executedCount} tests. Compliance: ${res.score.overall.compliancePct}%`, "success");
+          loadProject();
+        } catch (err) { CertAPI.toast(err.message, "error"); }
+      };
+
+      document.getElementById("genReportBtn").onclick = async () => {
+        try {
+          const res = await CertAPI.request(`/projects/${projectId}/reports`, { method: "POST", body: JSON.stringify({}) });
+          CertAPI.toast(`Generated ${res.report.certificateNumber} (${res.report.decision})`, "success");
+          await loadProject();
+          document.querySelector('[data-tab="reports"]').click();
+        } catch (err) { CertAPI.toast(err.message, "error"); }
+      };
+
+      await loadProject();
+    })();
+  </script>
+</body>
+</html>

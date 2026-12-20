@@ -532,7 +532,8 @@
 
       <div class="nav-actions">
         <button type="button" class="btn btn-secondary btn-sm" data-theme-toggle aria-label="Toggle theme"></button>
-        <a id="navLoginBtn" href="/login" class="btn btn-secondary btn-sm">Sign In</a>
+        <a id="navLoginBtn" href="/login" class="btn btn-secondary btn-sm">Simulator Sign In</a>
+        <a id="navCertLoginBtn" href="/certification/login" class="btn btn-secondary btn-sm" style="border-color:#0d9488;color:#14b8a6;">CertLab Login</a>
         <a href="#request-access" class="btn btn-primary btn-sm">Request Access</a>
       </div>
     </div>
@@ -557,7 +558,10 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
         </a>
         <a id="heroLoginBtn" href="/login" class="btn btn-secondary btn-lg">
-          Already have an account? Sign In
+          Simulator Sign In →
+        </a>
+        <a id="heroCertLoginBtn" href="/certification/login" class="btn btn-secondary btn-lg" style="border-color:#0d9488;color:#14b8a6;">
+          ChargeRoam CertLab Login →
         </a>
       </div>
 
@@ -742,7 +746,10 @@
           <div class="signin-callout">
             <h4>Already have a simulator account?</h4>
             <p>If our team has already provisioned your User ID and Password, sign in directly to open your workspace.</p>
-            <a href="/login" class="btn btn-secondary btn-sm">Sign In to Simulator →</a>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a href="/login" class="btn btn-secondary btn-sm">Sign In to Simulator →</a>
+              <a href="/certification/login" class="btn btn-secondary btn-sm" style="border-color:#0d9488;color:#14b8a6;">ChargeRoam CertLab →</a>
+            </div>
           </div>
         </div>
 

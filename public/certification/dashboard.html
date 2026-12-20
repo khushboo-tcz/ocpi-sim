@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard · ChargeRoam CertLab</title>
+  <link rel="stylesheet" href="/certification/css/cert-theme.css" />
+  <script src="/certification/js/cert-api.js"></script>
+  <script src="/certification/js/cert-layout.js"></script>
+</head>
+<body>
+  <div id="certShell" class="cert-shell">
+    <div class="cert-main">
+      <header class="cert-topbar">
+        <div>
+          <h1 id="certPageTitle">Certification Dashboard</h1>
+          <p id="certPageSubtitle">OCPI 2.2.1 client compliance overview, issues &amp; recent certification activity</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <a href="/certification/catalogue" class="btn btn-secondary">Browse 161 Tests</a>
+          <a href="/certification/projects?new=1" class="btn btn-primary" id="newProjBtn">＋ New Certification</a>
+        </div>
+      </header>
+      <main class="cert-content">
+        <div class="stats-grid" id="statsGrid"></div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Recent Certification Projects</h3>
+              <a href="/certification/projects" class="btn btn-secondary btn-sm">View All</a>
+            </div>
+            <div class="table-wrap" id="projectsTable"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Recent Test Executions</h3>
+              <a href="/certification/history" class="btn btn-secondary btn-sm">History</a>
+            </div>
+            <div class="table-wrap" id="execsTable"></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Recent Reports</h3>
+              <a href="/certification/reports" class="btn btn-secondary btn-sm">Manage Reports</a>
+            </div>
+            <div class="table-wrap" id="reportsTable"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Recent Audit Activity</h3>
+              <a href="/certification/audit-logs" class="btn btn-secondary btn-sm">Audit Logs</a>
+            </div>
+            <div class="table-wrap" id="auditTable"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script>
+    (async () => {
+      const user = await initCertLayout({
+        active: "dashboard",
+        title: "Certification Dashboard",
+        subtitle: "OCPI 2.2.1 client compliance overview, breaking issues & certification progress",
+      });
+      if (!user) return;
+      if (!CertAPI.hasPerm("projects:create")) {
+        document.getElementById("newProjBtn").style.display = "none";
+      }
+
+      const data = await CertAPI.request("/dashboard/summary");
+      const s = data.stats;
+      document.getElementById("statsGrid").innerHTML = `
+        <div class="stat-card"><div class="stat-label">Total Projects</div><div class="stat-value">${s.totalProjects}</div><div class="stat-sub">${s.cpoProjects} CPO · ${s.emspProjects} eMSP</div></div>
+        <div class="stat-card"><div class="stat-label">Certified Clients</div><div class="stat-value">${s.certifiedProjects}</div><div class="stat-sub">Approved / Observed</div></div>
+        <div class="stat-card"><div class="stat-label">Avg Compliance</div><div class="stat-value">${s.avgCompliancePct}%</div><div class="stat-sub">Across executed projects</div></div>
+        <div class="stat-card"><div class="stat-label">Catalogue Cases</div><div class="stat-value">${s.totalCatalogueCases}</div><div class="stat-sub">OCPI 2.2.1 active specs</div></div>
+        <div class="stat-card"><div class="stat-label">Open Issues</div><div class="stat-value">${s.openIssues}</div><div class="stat-sub" style="color:var(--fail)">${s.breakingIssues} breaking (CRITICAL)</div></div>
+      `;
+
+      document.getElementById("projectsTable").innerHTML = data.projects.length
+        ? `<table><thead><tr><th>Assessment</th><th>Client</th><th>Role</th><th>Score</th><th>Status</th></tr></thead><tbody>` +
+          data.projects.map(p => `
+            <tr>
+              <td><a href="/certification/projects/${p._id}" class="mono" style="color:var(--accent);font-weight:700">${CertAPI.esc(p.assessmentId)}</a></td>
+              <td>${CertAPI.esc(p.clientInfo.companyName)}</td>
+              <td>${CertAPI.badge(p.ocpiConfig.role)}</td>
+              <td><strong>${p.latestScore?.compliancePct ?? 0}%</strong><div class="progress" style="width:70px;margin-top:3px"><div class="progress-fill" style="width:${p.latestScore?.compliancePct ?? 0}%"></div></div></td>
+              <td>${CertAPI.badge(p.status)}</td>
+            </tr>`).join("") + `</tbody></table>`
+        : `<div class="empty">No certification projects yet. Click <strong>New Certification</strong> to onboard a client.</div>`;
+
+      document.getElementById("execsTable").innerHTML = data.recentExecutions.length
+        ? `<table><thead><tr><th>Test Case</th><th>Module</th><th>Status</th><th>Time</th></tr></thead><tbody>` +
+          data.recentExecutions.map(e => `
+            <tr>
+              <td class="mono">${CertAPI.esc(e.testCaseId)}</td>
+              <td>${CertAPI.esc(e.module)}</td>
+              <td>${CertAPI.badge(e.status)}</td>
+              <td class="muted">${CertAPI.fmtDate(e.executedAt)}</td>
+            </tr>`).join("") + `</tbody></table>`
+        : `<div class="empty">No test executions recorded yet.</div>`;
+
+      document.getElementById("reportsTable").innerHTML = data.recentReports.length
+        ? `<table><thead><tr><th>Certificate</th><th>Decision</th><th>Status</th><th>Exports</th></tr></thead><tbody>` +
+          data.recentReports.map(r => `
+            <tr>
+              <td class="mono">${CertAPI.esc(r.certificateNumber || r.reportId)}</td>
+              <td>${CertAPI.badge(r.decision)}</td>
+              <td>${CertAPI.badge(r.status)}</td>
+              <td><a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/pdf">PDF</a> <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/excel">XLSX</a> <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/md">MD</a></td>
+            </tr>`).join("") + `</tbody></table>`
+        : `<div class="empty">No reports generated yet.</div>`;
+
+      document.getElementById("auditTable").innerHTML = data.recentAudit.length
+        ? `<table><thead><tr><th>Action</th><th>Summary</th><th>By</th></tr></thead><tbody>` +
+          data.recentAudit.slice(0, 8).map(a => `
+            <tr>
+              <td><span class="badge b-neutral">${CertAPI.esc(a.category)}</span></td>
+              <td>${CertAPI.esc(a.summary)}</td>
+              <td class="muted">${CertAPI.esc(a.username)}</td>
+            </tr>`).join("") + `</tbody></table>`
+        : `<div class="empty">No audit events available.</div>`;
+    })();
+  </script>
+</body>
+</html>

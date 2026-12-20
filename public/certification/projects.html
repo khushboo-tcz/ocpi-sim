@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Certification Projects · ChargeRoam CertLab</title>
+  <link rel="stylesheet" href="/certification/css/cert-theme.css" />
+  <script src="/certification/js/cert-api.js"></script>
+  <script src="/certification/js/cert-layout.js"></script>
+</head>
+<body>
+  <div id="certShell" class="cert-shell">
+    <div class="cert-main">
+      <header class="cert-topbar">
+        <div>
+          <h1 id="certPageTitle">Certification Projects</h1>
+          <p id="certPageSubtitle">Onboard CPO / eMSP clients, configure encrypted OCPI credentials, and launch assessments</p>
+        </div>
+        <button class="btn btn-primary" id="openNewModalBtn">＋ Create New Certification</button>
+      </header>
+      <main class="cert-content">
+        <div class="card">
+          <div class="toolbar">
+            <input id="searchInput" placeholder="Search company, assessment ID, party ID..." style="min-width:260px" />
+            <select id="roleFilter"><option value="">All Roles</option><option value="CPO">CPO</option><option value="EMSP">eMSP</option><option value="HUB">HUB</option></select>
+            <select id="envFilter"><option value="">All Envs</option><option value="UAT">UAT</option><option value="PRODUCTION">Production</option></select>
+            <button class="btn btn-secondary" id="applyFilterBtn">Filter</button>
+          </div>
+          <div class="table-wrap" id="projectsTable"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Create Project Modal -->
+  <div class="modal-backdrop" id="newModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Create New OCPI Certification Project</h3>
+        <button class="btn btn-secondary btn-sm" id="closeModalBtn">✕</button>
+      </div>
+      <form id="createForm">
+        <h4 style="margin:6px 0 10px;color:var(--accent)">1. Client Information</h4>
+        <div class="grid-2" style="gap:10px">
+          <div class="form-group"><label>Company Name *</label><input name="companyName" required placeholder="e.g. Acme Mobility Pvt Ltd" /></div>
+          <div class="form-group"><label>Assessment Name *</label><input name="assessmentName" required placeholder="e.g. OCPI 2.2.1 CPO Onboarding" /></div>
+          <div class="form-group"><label>Client Identifier</label><input name="clientIdentifier" placeholder="e.g. ACME-IND-01" /></div>
+          <div class="form-group"><label>Technical Contact Name</label><input name="contactName" placeholder="Lead Engineer" /></div>
+          <div class="form-group"><label>Technical Contact Email</label><input name="contactEmail" type="email" placeholder="tech@client.com" /></div>
+          <div class="form-group"><label>Contact Number</label><input name="contactPhone" placeholder="+91 ..." /></div>
+        </div>
+        <div class="form-group"><label>Description</label><textarea name="description" placeholder="Scope, special requirements, notes..."></textarea></div>
+
+        <h4 style="margin:14px 0 10px;color:var(--accent)">2. OCPI Configuration</h4>
+        <div class="grid-3" style="gap:10px">
+          <div class="form-group"><label>OCPI Role *</label><select name="role"><option value="CPO">CPO</option><option value="EMSP">eMSP</option><option value="HUB">HUB</option></select></div>
+          <div class="form-group"><label>OCPI Version</label><select name="version"><option value="2.2.1" selected>2.2.1</option></select></div>
+          <div class="form-group"><label>Environment</label><select name="environment"><option value="UAT">UAT</option><option value="PRODUCTION">Production</option></select></div>
+          <div class="form-group"><label>Country Code (2-char) *</label><input name="countryCode" value="IN" maxlength="3" required /></div>
+          <div class="form-group"><label>Party ID (3-char) *</label><input name="partyId" placeholder="ABC" maxlength="5" required /></div>
+          <div class="form-group"><label>Token Encoding</label><select name="tokenHeaderEncoding"><option value="BASE64">BASE64 (OCPI 2.2.1 strict)</option><option value="RAW">RAW (Legacy)</option></select></div>
+        </div>
+        <div class="grid-2" style="gap:10px">
+          <div class="form-group"><label>Base URL *</label><input name="baseUrl" type="url" required placeholder="https://ocpi.client.com/ocpi" /></div>
+          <div class="form-group"><label>Versions Endpoint URL *</label><input name="versionsUrl" type="url" required placeholder="https://ocpi.client.com/ocpi/versions" /></div>
+          <div class="form-group"><label>Credentials Endpoint URL (optional)</label><input name="credentialsUrl" type="url" placeholder="Auto-discovered if blank" /></div>
+          <div class="form-group"><label>Callback Base URL (for async cmds/handshake)</label><input name="callbackBaseUrl" type="url" placeholder="https://your-public-host" /></div>
+        </div>
+
+        <h4 style="margin:14px 0 10px;color:var(--accent)">3. Authentication Tokens (Encrypted at Rest with AES-256-GCM)</h4>
+        <div class="grid-3" style="gap:10px">
+          <div class="form-group"><label>Token A (Bootstrap)</label><input name="tokenA" type="password" placeholder="Optional" /></div>
+          <div class="form-group"><label>Token B (Our Token)</label><input name="tokenB" type="password" placeholder="Optional" /></div>
+          <div class="form-group"><label>Token C (Active Live Token)</label><input name="tokenC" type="password" placeholder="Optional" /></div>
+        </div>
+
+        <h4 style="margin:14px 0 10px;color:var(--accent)">4. Project Management</h4>
+        <div class="grid-2" style="gap:10px">
+          <div class="form-group"><label>Assign Engineer</label><select name="assignedEngineerId" id="engineerSelect"><option value="">— Unassigned —</option></select></div>
+          <div class="form-group"><label>Target Deadline</label><input name="deadline" type="date" /></div>
+        </div>
+        <div style="display:flex;gap:14px;margin-bottom:14px;flex-wrap:wrap">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" name="includeE2EFlows" checked /> Include 8 E2E Business Flows</label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" name="allowDestructiveWrites" /> Allow write tests on Production</label>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" class="btn btn-secondary" id="cancelModalBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Certification Project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (async () => {
+      const user = await initCertLayout({
+        active: "projects",
+        title: "Certification Projects",
+        subtitle: "Manage client onboarding assessments, OCPI roles & encrypted endpoints",
+      });
+      if (!user) return;
+      if (!CertAPI.hasPerm("projects:create")) {
+        document.getElementById("openNewModalBtn").style.display = "none";
+      }
+
+      const modal = document.getElementById("newModal");
+      const openModal = () => modal.classList.add("open");
+      const closeModal = () => modal.classList.remove("open");
+      document.getElementById("openNewModalBtn").onclick = openModal;
+      document.getElementById("closeModalBtn").onclick = closeModal;
+      document.getElementById("cancelModalBtn").onclick = closeModal;
+
+      if (new URLSearchParams(location.search).get("new") === "1" && CertAPI.hasPerm("projects:create")) {
+        openModal();
+      }
+
+      // Load engineers dropdown
+      try {
+        const eng = await CertAPI.request("/engineers");
+        const sel = document.getElementById("engineerSelect");
+        eng.engineers.forEach(u => {
+          const o = document.createElement("option");
+          o.value = u.id;
+          o.textContent = `${u.displayName} (${u.role})`;
+          sel.appendChild(o);
+        });
+      } catch {}
+
+      async function loadProjects() {
+        const q = new URLSearchParams();
+        const s = document.getElementById("searchInput").value.trim();
+        const r = document.getElementById("roleFilter").value;
+        const e = document.getElementById("envFilter").value;
+        if (s) q.set("search", s);
+        if (r) q.set("role", r);
+        if (e) q.set("environment", e);
+        const data = await CertAPI.request(`/projects?${q.toString()}`);
+        document.getElementById("projectsTable").innerHTML = data.projects.length
+          ? `<table><thead><tr><th>Assessment ID</th><th>Company</th><th>Role</th><th>Party</th><th>Env</th><th>Connectivity</th><th>Compliance</th><th>Status</th><th></th></tr></thead><tbody>` +
+            data.projects.map(p => `
+              <tr>
+                <td class="mono"><a href="/certification/projects/${p._id}" style="color:var(--accent);font-weight:700">${CertAPI.esc(p.assessmentId)}</a></td>
+                <td><strong>${CertAPI.esc(p.clientInfo.companyName)}</strong><div class="muted" style="font-size:11.5px">${CertAPI.esc(p.clientInfo.assessmentName)}</div></td>
+                <td>${CertAPI.badge(p.ocpiConfig.role)}</td>
+                <td class="mono">${CertAPI.esc(p.ocpiConfig.countryCode)}/${CertAPI.esc(p.ocpiConfig.partyId)}</td>
+                <td><span class="badge b-neutral">${CertAPI.esc(p.ocpiConfig.environment)}</span></td>
+                <td>${CertAPI.badge(p.lastConnectivityCheck?.overallStatus || "NOT_RUN")}</td>
+                <td><strong>${p.latestScore?.compliancePct ?? 0}%</strong> <span class="muted">(${p.latestScore?.executed ?? 0}/${p.latestScore?.totalApplicable ?? 0})</span></td>
+                <td>${CertAPI.badge(p.status)}</td>
+                <td><a class="btn btn-secondary btn-sm" href="/certification/projects/${p._id}">Open →</a></td>
+              </tr>`).join("") + `</tbody></table>`
+          : `<div class="empty">No matching certification projects found.</div>`;
+      }
+
+      document.getElementById("applyFilterBtn").onclick = loadProjects;
+      await loadProjects();
+
+      document.getElementById("createForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const assigned = fd.get("assignedEngineerId") ? [fd.get("assignedEngineerId")] : [];
+        try {
+          const res = await CertAPI.request("/projects", {
+            method: "POST",
+            body: JSON.stringify({
+              clientInfo: {
+                companyName: fd.get("companyName"),
+                assessmentName: fd.get("assessmentName"),
+                clientIdentifier: fd.get("clientIdentifier"),
+                contactName: fd.get("contactName"),
+                contactEmail: fd.get("contactEmail"),
+                contactPhone: fd.get("contactPhone"),
+                description: fd.get("description"),
+              },
+              ocpiConfig: {
+                role: fd.get("role"),
+                version: fd.get("version"),
+                environment: fd.get("environment"),
+                countryCode: fd.get("countryCode"),
+                partyId: fd.get("partyId"),
+                baseUrl: fd.get("baseUrl"),
+                versionsUrl: fd.get("versionsUrl"),
+                credentialsUrl: fd.get("credentialsUrl"),
+                callbackBaseUrl: fd.get("callbackBaseUrl"),
+                includeE2EFlows: fd.get("includeE2EFlows") === "on",
+                allowDestructiveWrites: fd.get("allowDestructiveWrites") === "on",
+                authConfig: {
+                  tokenHeaderEncoding: fd.get("tokenHeaderEncoding"),
+                  tokenA: fd.get("tokenA"),
+                  tokenB: fd.get("tokenB"),
+                  tokenC: fd.get("tokenC"),
+                },
+              },
+              assignedEngineerIds: assigned,
+              dates: { deadline: fd.get("deadline") || null },
+            }),
+          });
+          CertAPI.toast(`Created project ${res.project.assessmentId}`, "success");
+          window.location.href = `/certification/projects/${res.project._id}`;
+        } catch (err) {
+          CertAPI.toast(err.message, "error");
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

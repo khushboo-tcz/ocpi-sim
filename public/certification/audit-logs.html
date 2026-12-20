@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audit Logs · ChargeRoam CertLab</title>
+  <link rel="stylesheet" href="/certification/css/cert-theme.css" />
+  <script src="/certification/js/cert-api.js"></script>
+  <script src="/certification/js/cert-layout.js"></script>
+</head>
+<body>
+  <div id="certShell" class="cert-shell">
+    <div class="cert-main">
+      <header class="cert-topbar">
+        <div>
+          <h1 id="certPageTitle">Certification Audit Logs</h1>
+          <p id="certPageSubtitle">Append-only audit trail of logins, test executions, configuration updates &amp; report approvals</p>
+        </div>
+      </header>
+      <main class="cert-content">
+        <div class="card">
+          <div class="toolbar">
+            <select id="catFilter"><option value="">All Categories</option><option>AUTH</option><option>USER</option><option>PROJECT</option><option>CONNECTIVITY</option><option>CATALOGUE</option><option>EXECUTION</option><option>ISSUE</option><option>REPORT</option><option>CONFIG</option></select>
+            <button class="btn btn-primary" id="applyBtn">Filter</button>
+          </div>
+          <div class="table-wrap" id="auditTable"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script>
+    (async () => {
+      const user = await initCertLayout({ active: "audit", title: "Audit Logs", subtitle: "Traceable history of every user action inside ChargeRoam CertLab" });
+      if (!user) return;
+      async function load() {
+        const cat = document.getElementById("catFilter").value;
+        const data = await CertAPI.request(`/audit-logs${cat ? `?category=${cat}` : ""}`);
+        document.getElementById("auditTable").innerHTML = data.items.length
+          ? `<table><thead><tr><th>Timestamp</th><th>Category</th><th>Action</th><th>Summary</th><th>User</th><th>Role</th><th>Result</th></tr></thead><tbody>` +
+            data.items.map(a => `
+              <tr>
+                <td class="muted">${CertAPI.fmtDate(a.createdAt)}</td>
+                <td><span class="badge b-neutral">${CertAPI.esc(a.category)}</span></td>
+                <td class="mono">${CertAPI.esc(a.action)}</td>
+                <td>${CertAPI.esc(a.summary)}</td>
+                <td>${CertAPI.esc(a.username)}</td>
+                <td><span class="badge b-info">${CertAPI.esc(a.role)}</span></td>
+                <td>${CertAPI.badge(a.success ? "PASS" : "FAIL")}</td>
+              </tr>`).join("") + `</tbody></table>`
+          : `<div class="empty">No audit log records found.</div>`;
+      }
+      document.getElementById("applyBtn").onclick = load;
+      await load();
+    })();
+  </script>
+</body>
+</html>

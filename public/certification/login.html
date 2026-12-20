@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In · ChargeRoam CertLab</title>
+  <link rel="icon" type="image/png" href="/assets/chargezone-icon.png" />
+  <script src="/assets/theme.js"></script>
+  <script>
+    (function () {
+      try {
+        const saved = localStorage.getItem("chargeroam_theme") || localStorage.getItem("cert_theme");
+        const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+        const effective = (saved === "light" || saved === "dark") ? saved : (prefersLight ? "light" : "dark");
+        document.documentElement.setAttribute("data-theme", effective);
+      } catch (_) {}
+    })();
+  </script>
+  <style>
+    :root,
+    html[data-theme="light"] {
+      --bg: #f1f5f9;
+      --bg-glow-1: rgba(13, 148, 136, 0.12);
+      --bg-glow-2: rgba(37, 99, 235, 0.10);
+      --card-bg: #ffffff;
+      --card-border: #e2e8f0;
+      --card-shadow: 0 20px 50px rgba(15, 23, 42, 0.10);
+      --text: #0f172a;
+      --muted: #64748b;
+      --label: #334155;
+      --accent-text: #0f766e;
+      --input-bg: #f8fafc;
+      --input-border: #cbd5e1;
+      --input-text: #0f172a;
+      --input-focus: #0d9488;
+      --input-ring: rgba(13, 148, 136, 0.18);
+      --divider: #e2e8f0;
+      --link: #475569;
+      --link-hover: #0f766e;
+      --err-bg: #fef2f2;
+      --err-border: #fecaca;
+      --err-text: #b91c1c;
+      --toggle-bg: #ffffff;
+      --toggle-border: #cbd5e1;
+      --toggle-text: #0f172a;
+      --toggle-hover: #f8fafc;
+      color-scheme: light;
+    }
+
+    html[data-theme="dark"] {
+      --bg: #080c14;
+      --bg-glow-1: rgba(20, 184, 166, 0.16);
+      --bg-glow-2: rgba(59, 130, 246, 0.16);
+      --card-bg: rgba(17, 24, 39, 0.94);
+      --card-border: #1e293b;
+      --card-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --label: #cbd5e1;
+      --accent-text: #5eead4;
+      --input-bg: #0b1220;
+      --input-border: #334155;
+      --input-text: #f8fafc;
+      --input-focus: #14b8a6;
+      --input-ring: rgba(20, 184, 166, 0.22);
+      --divider: #1e293b;
+      --link: #94a3b8;
+      --link-hover: #5eead4;
+      --err-bg: rgba(239, 68, 68, 0.14);
+      --err-border: rgba(239, 68, 68, 0.45);
+      --err-text: #fca5a5;
+      --toggle-bg: rgba(17, 24, 39, 0.9);
+      --toggle-border: #334155;
+      --toggle-text: #f8fafc;
+      --toggle-hover: #1e293b;
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top right, var(--bg-glow-1), transparent 42%),
+                  radial-gradient(circle at bottom left, var(--bg-glow-2), transparent 45%),
+                  var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      position: relative;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .theme-topbar {
+      position: fixed;
+      top: 16px;
+      right: 18px;
+      display: flex;
+      gap: 8px;
+      z-index: 10;
+    }
+    .theme-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--toggle-border);
+      background: var(--toggle-bg);
+      color: var(--toggle-text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+    }
+    .theme-btn:hover { background: var(--toggle-hover); }
+    .wrap {
+      width: 100%;
+      max-width: 430px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .brand-header {
+      text-align: center;
+      margin-bottom: 22px;
+    }
+    .brand-header img {
+      width: 220px;
+      height: auto;
+      display: block;
+      margin: 0 auto 14px;
+    }
+    .brand-header h1 {
+      margin: 0 0 4px;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .brand-header p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .card {
+      width: 100%;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 32px 30px;
+      box-shadow: var(--card-shadow);
+      backdrop-filter: blur(10px);
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+    .badge-icon {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: linear-gradient(135deg, #0d9488, #2563eb);
+      display: grid; place-items: center; font-weight: 800; font-size: 16px; color: #fff;
+      flex-shrink: 0;
+    }
+    .brand h1 { margin: 0; font-size: 19px; font-weight: 750; color: var(--text); }
+    .brand span { font-size: 12px; color: var(--accent-text); font-weight: 600; }
+    p.sub { color: var(--muted); font-size: 13px; margin: 0 0 22px; line-height: 1.5; }
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--label); margin-bottom: 6px; }
+    input {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--input-border);
+      background: var(--input-bg);
+      color: var(--input-text);
+      font-size: 14px;
+      margin-bottom: 14px;
+      outline: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    input::placeholder { color: var(--muted); opacity: 0.75; }
+    input:focus { border-color: var(--input-focus); box-shadow: 0 0 0 3px var(--input-ring); }
+    .submit-btn {
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 9px;
+      border: none;
+      background: linear-gradient(135deg, #0d9488, #0f766e);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+    .submit-btn:hover { opacity: 0.94; }
+    .submit-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .err {
+      display: none;
+      background: var(--err-bg);
+      border: 1px solid var(--err-border);
+      color: var(--err-text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      margin-bottom: 14px;
+    }
+    .links {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--divider);
+      font-size: 12.5px;
+    }
+    .links a { color: var(--link); text-decoration: none; font-weight: 500; }
+    .links a:hover { color: var(--link-hover); }
+    .hint {
+      margin-top: 14px;
+      font-size: 11.5px;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="theme-topbar">
+    <button type="button" class="theme-btn" data-theme-toggle aria-label="Toggle theme"></button>
+  </div>
+
+  <div class="wrap">
+    <div class="brand-header">
+      <img src="/assets/chargezone-logo.png" alt="ChargeZone - Powering the Future" />
+      <h1>ChargeRoam CertLab</h1>
+      <p>OCPI 2.2.1 Compliance &amp; Certification Platform · Sign in to continue</p>
+    </div>
+
+    <div class="card">
+      <p class="sub">
+        Independent certification workspace for evaluating CPO &amp; eMSP implementations against OCPI 2.2.1. Sign in with your Certification account or Super Admin credentials.
+      </p>
+      <div id="errBox" class="err"></div>
+      <form id="loginForm">
+        <label for="username">Username</label>
+        <input id="username" type="text" autocomplete="username" placeholder="Enter your username" required />
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+        <button id="submitBtn" class="submit-btn" type="submit">Sign In to ChargeRoam CertLab →</button>
+      </form>
+      <div class="links">
+        <a href="/welcome">← Front Page</a>
+        <a href="/login">Simulator Login →</a>
+      </div>
+      <div class="hint">Protected by isolated certification RBAC &amp; encrypted client credentials.</div>
+    </div>
+  </div>
+  <script>
+    const form = document.getElementById("loginForm");
+    const errBox = document.getElementById("errBox");
+    const submitBtn = document.getElementById("submitBtn");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errBox.style.display = "none";
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Signing in…";
+      try {
+        const res = await fetch("/api/certification/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: document.getElementById("username").value.trim(),
+            password: document.getElementById("password").value,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          const params = new URLSearchParams(window.location.search);
+          window.location.href = params.get("returnUrl") || data.redirectUrl || "/certification/dashboard";
+        } else {
+          errBox.textContent = data.error || "Invalid credentials.";
+          errBox.style.display = "block";
+        }
+      } catch {
+        errBox.textContent = "Network error while signing in.";
+        errBox.style.display = "block";
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Sign In to ChargeRoam CertLab →";
+      }
+    });
+  </script>
+</body>
+</html>

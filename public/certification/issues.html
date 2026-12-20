@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Issue Management · ChargeRoam CertLab</title>
+  <link rel="stylesheet" href="/certification/css/cert-theme.css" />
+  <script src="/certification/js/cert-api.js"></script>
+  <script src="/certification/js/cert-layout.js"></script>
+</head>
+<body>
+  <div id="certShell" class="cert-shell">
+    <div class="cert-main">
+      <header class="cert-topbar">
+        <div>
+          <h1 id="certPageTitle">Issue Management &amp; RCA</h1>
+          <p id="certPageSubtitle">Breaking issues, root cause analysis, and remediation advice across client assessments</p>
+        </div>
+      </header>
+      <main class="cert-content">
+        <div class="stats-grid" id="issueStats"></div>
+        <div class="card">
+          <div class="toolbar">
+            <select id="sevFilter"><option value="">All Severities</option><option>CRITICAL</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
+            <select id="lifeFilter"><option value="">All States</option><option>OPEN</option><option>ACKNOWLEDGED</option><option>IN_REMEDIATION</option><option>RESOLVED</option><option>WONT_FIX</option></select>
+            <label style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="breakingOnly" /> Breaking Only</label>
+            <button class="btn btn-primary" id="applyBtn">Filter</button>
+          </div>
+          <div id="issuesList"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script>
+    (async () => {
+      const user = await initCertLayout({ active: "issues", title: "Issue Management & RCA", subtitle: "Track breaking interoperability violations, root causes, and fix verification" });
+      if (!user) return;
+      async function load() {
+        const q = new URLSearchParams();
+        if (document.getElementById("sevFilter").value) q.set("severity", document.getElementById("sevFilter").value);
+        if (document.getElementById("lifeFilter").value) q.set("lifecycle", document.getElementById("lifeFilter").value);
+        if (document.getElementById("breakingOnly").checked) q.set("breakingOnly", "true");
+        const data = await CertAPI.request(`/issues?${q.toString()}`);
+        const s = data.summary;
+        document.getElementById("issueStats").innerHTML = `
+          <div class="stat-card"><div class="stat-label">Total Active Issues</div><div class="stat-value">${s.total}</div></div>
+          <div class="stat-card"><div class="stat-label">Breaking (CRITICAL)</div><div class="stat-value" style="color:var(--fail)">${s.critical}</div></div>
+          <div class="stat-card"><div class="stat-label">High Severity</div><div class="stat-value" style="color:var(--warn)">${s.high}</div></div>
+          <div class="stat-card"><div class="stat-label">Open / Resolved</div><div class="stat-value">${s.open} / ${s.resolved}</div></div>
+        `;
+        document.getElementById("issuesList").innerHTML = data.issues.length
+          ? data.issues.map(i => `
+            <div class="card" style="margin-bottom:10px;background:var(--surface-alt)">
+              <div class="card-header">
+                <div>${CertAPI.badge(i.severity)} ${i.isBreaking ? '<span class="badge b-critical">BREAKING</span>' : ""} <strong class="mono">${CertAPI.esc(i.testCaseId)}</strong> — ${CertAPI.esc(i.testCaseSnapshot?.title || "")} <span class="muted">(${CertAPI.esc(i.assessmentId)})</span></div>
+                ${CertAPI.hasPerm("issues:manage")
+                  ? `<select onchange="updateIssue('${i.executionId}', this.value)">${["OPEN","ACKNOWLEDGED","IN_REMEDIATION","RESOLVED","WONT_FIX"].map(st => `<option ${i.issueLifecycle === st ? "selected" : ""}>${st}</option>`).join("")}</select>`
+                  : `<span class="badge b-neutral">${CertAPI.esc(i.issueLifecycle)}</span>`}
+              </div>
+              <p><strong>Failure:</strong> ${CertAPI.esc(i.findings?.whyFailed || i.actualSummary)}</p>
+              <p><strong>Root Cause:</strong> ${CertAPI.esc(i.findings?.rootCause || "—")}</p>
+              <p><strong>Recommendation:</strong> ${CertAPI.esc(i.findings?.recommendation || "—")}</p>
+            </div>`).join("")
+          : `<div class="empty">No issues match the current filters.</div>`;
+      }
+      window.updateIssue = async (executionId, lifecycle) => {
+        await CertAPI.request(`/issues/${executionId}`, { method: "PATCH", body: JSON.stringify({ lifecycle }) });
+        CertAPI.toast(`Issue marked ${lifecycle}`, "success");
+        load();
+      };
+      document.getElementById("applyBtn").onclick = load;
+      await load();
+    })();
+  </script>
+</body>
+</html>

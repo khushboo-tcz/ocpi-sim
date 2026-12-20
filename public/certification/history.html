@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Execution History · ChargeRoam CertLab</title>
+  <link rel="stylesheet" href="/certification/css/cert-theme.css" />
+  <script src="/certification/js/cert-api.js"></script>
+  <script src="/certification/js/cert-layout.js"></script>
+</head>
+<body>
+  <div id="certShell" class="cert-shell">
+    <div class="cert-main">
+      <header class="cert-topbar">
+        <div>
+          <h1 id="certPageTitle">Execution History</h1>
+          <p id="certPageSubtitle">Immutable archive of every test execution and rerun across assessments</p>
+        </div>
+      </header>
+      <main class="cert-content">
+        <div class="card">
+          <div class="toolbar">
+            <select id="statusFilter"><option value="">All Statuses</option><option>PASS</option><option>FAIL</option><option>WARNING</option><option>BLOCKED</option><option>NOT_APPLICABLE</option><option>NOT_EXECUTED</option></select>
+            <select id="sevFilter"><option value="">All Severities</option><option>CRITICAL</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
+            <input id="tcFilter" placeholder="Test Case ID (e.g. TRN-ALL-001)" />
+            <button class="btn btn-primary" id="applyBtn">Filter</button>
+          </div>
+          <div class="table-wrap" id="histTable"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script>
+    (async () => {
+      const user = await initCertLayout({ active: "history", title: "Execution History", subtitle: "Immutable record of every certification test run (reruns never overwrite prior evidence)" });
+      if (!user) return;
+      async function load() {
+        const q = new URLSearchParams();
+        if (document.getElementById("statusFilter").value) q.set("status", document.getElementById("statusFilter").value);
+        if (document.getElementById("sevFilter").value) q.set("severity", document.getElementById("sevFilter").value);
+        if (document.getElementById("tcFilter").value.trim()) q.set("testCaseId", document.getElementById("tcFilter").value.trim());
+        const data = await CertAPI.request(`/executions?${q.toString()}`);
+        document.getElementById("histTable").innerHTML = data.items.length
+          ? `<table><thead><tr><th>Execution ID</th><th>Assessment</th><th>Test ID</th><th>Run #</th><th>Status</th><th>Severity</th><th>HTTP/OCPI</th><th>Duration</th><th>By</th><th>Timestamp</th></tr></thead><tbody>` +
+            data.items.map(e => `
+              <tr>
+                <td class="mono">${CertAPI.esc(e.executionId)}</td>
+                <td class="mono"><a href="/certification/projects/${e.projectId}" style="color:var(--accent)">${CertAPI.esc(e.assessmentId || "—")}</a></td>
+                <td class="mono"><strong>${CertAPI.esc(e.testCaseId)}</strong></td>
+                <td>#${e.runNumber}</td>
+                <td>${CertAPI.badge(e.status)}</td>
+                <td>${CertAPI.badge(e.severity)}</td>
+                <td class="mono">${e.response?.httpStatus ?? "—"} / ${e.response?.ocpiStatus ?? "—"}</td>
+                <td>${e.durationMs ?? "—"}ms</td>
+                <td>${CertAPI.esc(e.executedByName || e.executedBy)}</td>
+                <td class="muted">${CertAPI.fmtDate(e.executedAt)}</td>
+              </tr>`).join("") + `</tbody></table>`
+          : `<div class="empty">No executions recorded yet.</div>`;
+      }
+      document.getElementById("applyBtn").onclick = load;
+      await load();
+    })();
+  </script>
+</body>
+</html>

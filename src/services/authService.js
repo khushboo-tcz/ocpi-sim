@@ -336,7 +336,7 @@ function clearSessionCookie(res) {
  */
 function getRequiredPageForPath(pathname) {
   const p = String(pathname || "").toLowerCase();
-  if (p === "/users" || p === "/users.html" || p === "/activity" || p === "/activity.html" || p === "/assignments" || p === "/assignments.html") return "SUPER_ADMIN_ONLY";
+  if (p === "/users" || p === "/users.html" || p === "/activity" || p === "/activity.html" || p === "/assignments" || p === "/assignments.html" || p === "/retention" || p === "/retention.html") return "SUPER_ADMIN_ONLY";
   if (p === "/" || p === "/index.html") return "handshakes";
   if (p === "/cpo" || p === "/cpo.html") return "cpo";
   if (p === "/cpo-locations" || p === "/cpo-locations.html" || p === "/location-builder") return "cpo-locations";
@@ -392,8 +392,14 @@ function sendForbiddenHtml(res, user, pageName) {
  * Authentication & Page Access Control middleware.
  */
 async function authMiddleware(req, res, next) {
-  // 1. Never intercept OCPI protocol endpoints (Token auth handled separately by OCPI routers)
-  if (req.path.startsWith("/ocpi/")) {
+  // 1. Never intercept OCPI protocol endpoints or independent Certification Tool module
+  if (
+    req.path.startsWith("/ocpi/") ||
+    req.path.startsWith("/ocpi-cert/") ||
+    req.path.startsWith("/api/certification/") ||
+    req.path === "/certification" ||
+    req.path.startsWith("/certification/")
+  ) {
     return next();
   }
 
@@ -500,6 +506,7 @@ module.exports = {
   COOKIE_NAME,
   hashPassword,
   verifyPasswordHash,
+  timingSafeCompare,
   validateCredentials,
   verifyPassword,
   authenticateUser,

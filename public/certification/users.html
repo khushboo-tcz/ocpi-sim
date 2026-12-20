@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>User Management · ChargeRoam CertLab</title>
+  <link rel="stylesheet" href="/certification/css/cert-theme.css" />
+  <script src="/certification/js/cert-api.js"></script>
+  <script src="/certification/js/cert-layout.js"></script>
+</head>
+<body>
+  <div id="certShell" class="cert-shell">
+    <div class="cert-main">
+      <header class="cert-topbar">
+        <div>
+          <h1 id="certPageTitle">Certification User Management</h1>
+          <p id="certPageSubtitle">Manage isolated Certification Tool accounts &amp; RBAC roles (passwords are never displayed)</p>
+        </div>
+      </header>
+      <main class="cert-content">
+        <div class="grid-2">
+          <div class="card">
+            <h3 class="card-title" style="margin-bottom:12px">Create Certification User</h3>
+            <form id="userForm">
+              <div class="form-group"><label>Username *</label><input name="username" required minlength="3" placeholder="e.g. khushboo.cert" /></div>
+              <div class="form-group"><label>Display Name *</label><input name="displayName" required placeholder="Khushboo Mistry" /></div>
+              <div class="form-group"><label>Email</label><input name="email" type="email" placeholder="khushboo@company.com" /></div>
+              <div class="form-group"><label>Role *</label><select name="role"><option value="CERT_ENGINEER">Certification Engineer</option><option value="CERT_ADMIN">Certification Administrator</option><option value="AUDITOR">Read-only Auditor</option><option value="SUPER_ADMIN">Super Admin</option></select></div>
+              <div class="form-group"><label>Initial Password (min 8 chars) *</label><input name="password" type="password" required minlength="8" /></div>
+              <button class="btn btn-primary" type="submit">Create User</button>
+            </form>
+          </div>
+          <div class="card">
+            <h3 class="card-title" style="margin-bottom:12px">Existing Certification Users</h3>
+            <div class="table-wrap" id="usersTable"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script>
+    (async () => {
+      const user = await initCertLayout({ active: "users", title: "User Management", subtitle: "Super Admin control over Certification Tool roles (independent of Simulator users)" });
+      if (!user) return;
+      async function load() {
+        const data = await CertAPI.request("/users");
+        document.getElementById("usersTable").innerHTML = data.users.length
+          ? `<table><thead><tr><th>Username</th><th>Role</th><th>Status</th><th>Last Login</th><th>Action</th></tr></thead><tbody>` +
+            data.users.map(u => `
+              <tr>
+                <td><strong>${CertAPI.esc(u.username)}</strong><div class="muted" style="font-size:11px">${CertAPI.esc(u.displayName)}</div></td>
+                <td><span class="badge b-info">${CertAPI.esc(u.role)}</span></td>
+                <td>${CertAPI.badge(u.isActive ? "PASS" : "FAIL").replace(/PASS|FAIL/, u.isActive ? "ACTIVE" : "DISABLED")}</td>
+                <td class="muted">${CertAPI.fmtDate(u.lastLoginAt)}</td>
+                <td>
+                  <button class="btn btn-secondary btn-sm" onclick="toggleUser('${u.id}', ${!u.isActive})">${u.isActive ? "Disable" : "Enable"}</button>
+                  <button class="btn btn-danger btn-sm" onclick="delUser('${u.id}')">Delete</button>
+                </td>
+              </tr>`).join("") + `</tbody></table>`
+          : `<div class="empty">No database users yet. Super Admin can sign in with existing credentials.</div>`;
+      }
+      window.toggleUser = async (id, isActive) => {
+        await CertAPI.request(`/users/${id}`, { method: "PATCH", body: JSON.stringify({ isActive }) });
+        CertAPI.toast("User status updated.", "success");
+        load();
+      };
+      window.delUser = async (id) => {
+        if (!confirm("Delete this certification user?")) return;
+        await CertAPI.request(`/users/${id}`, { method: "DELETE" });
+        CertAPI.toast("User deleted.", "success");
+        load();
+      };
+      document.getElementById("userForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await CertAPI.request("/users", {
+            method: "POST",
+            body: JSON.stringify({
+              username: fd.get("username"),
+              displayName: fd.get("displayName"),
+              email: fd.get("email"),
+              role: fd.get("role"),
+              password: fd.get("password"),
+            }),
+          });
+          e.target.reset();
+          CertAPI.toast("Certification user created.", "success");
+          load();
+        } catch (err) { CertAPI.toast(err.message, "error"); }
+      };
+      await load();
+    })();
+  </script>
+</body>
+</html>

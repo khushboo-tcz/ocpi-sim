@@ -35,6 +35,7 @@ const { publicAccessRequestRouter, adminAccessRequestRouter } = require("./src/r
 const bugRoutes = require("./src/routes/bugRoutes");
 const { authMiddleware, isAuthenticated } = require("./src/services/authService");
 const { userActivityMiddleware } = require("./src/services/userActivityService");
+const { mountCertificationModule, initCertificationModule } = require("./src/certification");
 
 const app = express();
 
@@ -44,6 +45,14 @@ app.use(express.urlencoded({ extended: true, limit: "8mb" }));
 // Public Auth APIs, Access Request OTP APIs, Welcome Front Page & Login Screen
 app.use("/api/auth", authRoutes);
 app.use("/api/public/access-requests", publicAccessRequestRouter);
+
+// Optional convenience aliases for Simulator module
+app.get("/simulator/login", (req, res) => res.redirect("/login"));
+app.get("/simulator/dashboard", (req, res) => res.redirect("/"));
+
+// Mount independent OCPI Certification & Compliance Testing Platform
+// (Uses its own cookie/RBAC, /certification/* pages, /api/certification/* APIs, /ocpi-cert/* callbacks)
+mountCertificationModule(app);
 
 app.get("/welcome", (req, res) => res.sendFile(path.join(__dirname, "public", "welcome.html")));
 app.get("/welcome.html", (req, res) => res.sendFile(path.join(__dirname, "public", "welcome.html")));
@@ -79,6 +88,7 @@ app.get("/location-builder", (req, res) => res.sendFile(path.join(__dirname, "pu
 app.get("/users", (req, res) => res.sendFile(path.join(__dirname, "public", "users.html")));
 app.get("/assignments", (req, res) => res.sendFile(path.join(__dirname, "public", "assignments.html")));
 app.get("/activity", (req, res) => res.sendFile(path.join(__dirname, "public", "activity.html")));
+app.get("/retention", (req, res) => res.sendFile(path.join(__dirname, "public", "retention.html")));
 app.get("/bugs", (req, res) => res.sendFile(path.join(__dirname, "public", "bugs.html")));
 
 // Swagger UI and OpenAPI 3.0 Documentation Endpoints
@@ -260,6 +270,7 @@ async function startServer() {
   await runMultiTenantMigration();
   await restoreStateFromDb();
   await ensureDefaultTariff();
+  await initCertificationModule();
   startRetentionScheduler();
 
   return new Promise((resolve) => {
@@ -269,6 +280,8 @@ async function startServer() {
       console.log(`===============================================================`);
       console.log(`  Interactive UI Dashboards:`);
       console.log(`    - Login Screen:           ${CONFIG.baseUrl}/login`);
+      console.log(`    - ChargeRoam CertLab Login: ${CONFIG.baseUrl}/certification/login`);
+      console.log(`    - ChargeRoam CertLab Dash:  ${CONFIG.baseUrl}/certification/dashboard`);
       console.log(`    - Handshake & Connections: ${CONFIG.baseUrl}/`);
       console.log(`    - eMSP Explorer:          ${CONFIG.baseUrl}/emsp`);
       console.log(`    - CPO Dashboard:          ${CONFIG.baseUrl}/cpo`);

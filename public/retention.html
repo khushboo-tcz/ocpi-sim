@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Data Retention &amp; Cleanup · ChargeRoam</title>
+  <link rel="icon" type="image/png" href="/assets/chargezone-icon.png">
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --ok: #16a34a;
+      --ok-bg: #dcfce7;
+      --bad: #dc2626;
+      --bad-bg: #fee2e2;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --info: #1d4ed8;
+      --info-bg: #dbeafe;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    .app-layout { display: flex; min-height: 100vh; }
+    .app-sidebar { width: 250px; background: #0f172a; color: #e2e8f0; position: fixed; top: 0; left: 0; bottom: 0; display: flex; flex-direction: column; z-index: 100; border-right: 1px solid #1e293b; overflow-y: auto; }
+    .sidebar-brand { padding: 20px 18px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #1e293b; background: #0b1120; }
+    .sidebar-brand .brand-icon { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .sidebar-brand .brand-text h2 { margin: 0; font-size: 15px; font-weight: 700; color: #fff; letter-spacing: -0.01em; line-height: 1.2; }
+    .sidebar-brand .brand-text span { font-size: 11px; color: #38bdf8; font-weight: 550; letter-spacing: 0.02em; }
+    .sidebar-nav { flex: 1; padding: 16px 12px; display: flex; flex-direction: column; gap: 3px; }
+    .nav-group-title { font-size: 10.5px; font-weight: 700; color: #64748b; letter-spacing: 0.06em; padding: 14px 10px 5px; text-transform: uppercase; }
+    .nav-group-title:first-child { padding-top: 2px; }
+    .nav-item { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 8px; color: #94a3b8; text-decoration: none; font-size: 13.5px; font-weight: 550; transition: all 0.15s ease; border: 1px solid transparent; }
+    .nav-item svg { stroke: #94a3b8; flex-shrink: 0; transition: stroke 0.15s ease; }
+    .nav-item:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+    .nav-item:hover svg { stroke: #fff; }
+    .nav-item.active { background: #2563eb; color: #fff; border-color: #3b82f6; font-weight: 600; box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35); }
+    .nav-item.active svg { stroke: #fff; }
+    .nav-item-external { color: #7dd3fc; }
+    .nav-item-external svg { stroke: #38bdf8; }
+    .sidebar-footer { padding: 14px 12px; border-top: 1px solid #1e293b; background: #0b1120; display: flex; flex-direction: column; gap: 10px; }
+    .sidebar-user { display: flex; align-items: center; gap: 9px; padding: 7px 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; }
+    .sidebar-user .status-indicator { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981; flex-shrink: 0; }
+    .sidebar-user .username { font-size: 12.5px; font-weight: 600; color: #f1f5f9; line-height: 1.2; }
+    .sidebar-user .user-role { font-size: 10.5px; color: #64748b; }
+    .sidebar-logout-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 7px; background: rgba(239, 68, 68, 0.12); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.25); padding: 8px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .sidebar-logout-btn:hover { background: rgba(239, 68, 68, 0.22); color: #fff; }
+
+    .app-main { flex: 1; margin-left: 250px; display: flex; flex-direction: column; min-width: 0; }
+    .top-header { background: #fff; border-bottom: 1px solid var(--border); padding: 16px 28px; display: flex; justify-content: space-between; align-items: center; gap: 16px; position: sticky; top: 0; z-index: 50; }
+    .top-header h1 { margin: 0; font-size: 20px; font-weight: 750; }
+    .top-header p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    main { max-width: 1100px; width: 100%; margin: 24px auto; padding: 0 24px 48px; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+    @media (max-width: 780px) { .stats-grid, .form-grid { grid-template-columns: 1fr; } }
+    .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+    .stat-label { font-size: 12px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: 0.03em; }
+    .stat-value { font-size: 20px; font-weight: 800; margin-top: 6px; color: var(--text); }
+    .stat-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(15,23,42,0.03); margin-bottom: 18px; }
+    .panel-header { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
+    .panel-title { margin: 0; font-size: 17px; font-weight: 750; }
+    .panel-subtitle { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+    .btn { background: var(--primary); color: #fff; border: none; border-radius: 8px; padding: 9px 16px; font-size: 13px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .btn:hover { background: var(--primary-hover); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-outline { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 13px; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+    .btn-outline:hover { background: var(--bg); }
+    .btn-outline:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.info { background: var(--info-bg); color: var(--info); }
+    .badge.neutral { background: #e2e8f0; color: #334155; }
+
+    .banner { display: none; padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; font-weight: 600; }
+    .banner.ok { background: var(--ok-bg); color: #166534; border: 1px solid #bbf7d0; }
+    .banner.bad { background: var(--bad-bg); color: #991b1b; border: 1px solid #fecaca; }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .form-group label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+    .form-group input[type="number"], .form-group select {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px;
+      font-size: 13.5px; background: var(--card); color: var(--text); outline: none;
+    }
+    .form-group input:focus, .form-group select:focus { border-color: var(--primary); }
+    .page-check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550; cursor: pointer; color: var(--text); }
+    .page-check input { width: 16px; height: 16px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <aside class="app-sidebar" id="appSidebar">
+      <div class="sidebar-brand">
+        <div class="brand-icon"><img src="/assets/chargezone-icon.png" alt="ChargeZone" style="width:36px;height:36px;object-fit:contain;"></div>
+        <div class="brand-text">
+          <h2>ChargeRoam</h2>
+          <span>OCPI 2.2.1 Roaming Simulator</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <div class="nav-group-title">WORKSPACE</div>
+        <a href="/" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="8.5" cy="7" r="4"></circle>
+            <polyline points="17 11 19 13 23 9"></polyline>
+          </svg>
+          <span>Handshakes</span>
+        </a>
+
+        <div class="nav-group-title">SIMULATOR ROLES</div>
+        <a href="/cpo" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          <span>CPO Dashboard</span>
+        </a>
+        <a href="/cpo-locations" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+            <circle cx="12" cy="10" r="3"></circle>
+          </svg>
+          <span>Location Builder</span>
+        </a>
+        <a href="/emsp" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="1" y="3" width="15" height="13"></rect>
+            <polygon points="16 8 20 8 23 11 23 16 16 16 8"></polygon>
+            <circle cx="5.5" cy="18.5" r="2.5"></circle>
+            <circle cx="18.5" cy="18.5" r="2.5"></circle>
+          </svg>
+          <span>eMSP Dashboard</span>
+        </a>
+
+        <div class="nav-group-title">OBSERVABILITY &amp; API</div>
+        <a href="/logs" class="nav-item">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <line x1="3" y1="6" x2="3.01" y2="6"></line>
+            <line x1="3" y1="12" x2="3.01" y2="12"></line>
+            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+          </svg>
+          <span>Traffic Logs</span>
+        </a>
+        <a href="/docs" target="_blank" class="nav-item nav-item-external">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+          </svg>
+          <span>Swagger Docs ↗</span>
+        </a>
+        <a href="/ocpi/versions" target="_blank" class="nav-item nav-item-external">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+          </svg>
+          <span>Raw Versions ↗</span>
+        </a>
+
+        <div class="nav-group-title" data-admin-only="true">ADMINISTRATION</div>
+        <a href="/users" class="nav-item" data-admin-only="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          <span>User Management</span>
+        </a>
+        <a href="/assignments" class="nav-item" data-admin-only="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+            <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
+            <path d="M9 14l2 2 4-4"></path>
+          </svg>
+          <span>User Assignments</span>
+        </a>
+        <a href="/activity" class="nav-item" data-admin-only="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>User Activity</span>
+        </a>
+        <a href="/retention" class="nav-item active" data-admin-only="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+          </svg>
+          <span>Data Retention</span>
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="sidebar-user">
+          <span class="status-indicator"></span>
+          <div class="user-info">
+            <div class="username">Super Admin</div>
+            <div class="user-role">Authenticated Admin</div>
+          </div>
+        </div>
+        <button onclick="logout()" class="sidebar-logout-btn" title="Sign out">
+          <span>Sign Out</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="top-header">
+        <div>
+          <h1>🧹 Background Data Retention &amp; Cleanup Scheduler</h1>
+          <p>Configure daily automatic cleanup of expired simulator data and trigger on-demand purges (Super Admin only)</p>
+        </div>
+      </header>
+
+      <main>
+        <div id="banner" class="banner"></div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Scheduler Status</div>
+            <div class="stat-value" id="statMode">—</div>
+            <div class="stat-sub" id="statDays">Loading…</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Last Run</div>
+            <div class="stat-value" id="statLastRun" style="font-size:15px;">Never</div>
+            <div class="stat-sub" id="statLastDeleted">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Next Daily Run</div>
+            <div class="stat-value" id="statNextRun" style="font-size:15px;">—</div>
+            <div class="stat-sub">Server local time</div>
+          </div>
+        </div>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Retention Policy Configuration</h2>
+              <div class="panel-subtitle">Runs daily in the background to clean expired simulator data (default: 7 days / 1 week), or disable with No Expiry</div>
+            </div>
+            <span id="retStatusBadge" class="badge neutral">Loading…</span>
+          </div>
+
+          <div class="form-grid" style="margin-bottom: 16px;">
+            <div class="form-group">
+              <label for="retMode">Retention Policy Mode</label>
+              <select id="retMode" onchange="syncRetentionModeUi()">
+                <option value="ALL_DATA">Remove All Data (Logs, Sessions, CDRs, Locations, Tariffs)</option>
+                <option value="LOGS_ONLY">Remove Traffic Logs Only</option>
+                <option value="NO_EXPIRY">No Expiry (Keep All Data Indefinitely)</option>
+              </select>
+            </div>
+            <div class="form-group" id="retDaysWrap">
+              <label for="retDays">Retention Period (Days · 0 = Purge All Immediately on Run)</label>
+              <input type="number" id="retDays" min="0" max="365" value="7">
+            </div>
+            <div class="form-group" id="retHourWrap">
+              <label for="retDailyHour">Daily Scheduled Run Hour (Server Local Time, 0–23)</label>
+              <input type="number" id="retDailyHour" min="0" max="23" value="2">
+            </div>
+            <div class="form-group" id="retIncludeHsWrap" style="display:flex;align-items:center;padding-top:22px;">
+              <label class="page-check">
+                <input type="checkbox" id="retIncludeHandshakes">
+                <span>Also expire old Handshake Connections (in All Data mode)</span>
+              </label>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:14px;border-top:1px solid var(--border);">
+            <div id="retMetaInfo" style="font-size:12.5px;color:var(--muted);">Loading scheduler status…</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn-outline" id="btnPurgeAllLogsNow" style="color:#dc2626;border-color:#fecaca;" onclick="triggerManualRetention(true)">🗑 Remove All Logs Now</button>
+              <button type="button" class="btn-outline" id="btnRunRetentionNow" onclick="triggerManualRetention(false)">▶ Run Cleanup Now</button>
+              <button type="button" class="btn" id="btnSaveRetention" onclick="saveRetentionPolicy()">💾 Save Policy</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Protected Data Note</h2>
+              <div class="panel-subtitle">Bug reports (`simulatorBugReports`), users (`users`), access requests (`access_requests`), and all OCPI Certification Tool collections (`ocpi_certification_*`) are never deleted by this scheduler.</div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/assets/nav-auth.js"></script>
+  <script>
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function showBanner(kind, text) {
+      const b = document.getElementById("banner");
+      b.className = `banner ${kind}`;
+      b.textContent = text;
+      b.style.display = "block";
+      setTimeout(() => { b.style.display = "none"; }, 5000);
+    }
+
+    async function logout() {
+      try { await fetch("/api/auth/logout", { method: "POST" }); } catch (_) {}
+      window.location.href = "/login";
+    }
+
+    function syncRetentionModeUi() {
+      const mode = document.getElementById("retMode").value;
+      const isNoExpiry = mode === "NO_EXPIRY";
+      const daysWrap = document.getElementById("retDaysWrap");
+      const hourWrap = document.getElementById("retHourWrap");
+      const hsWrap = document.getElementById("retIncludeHsWrap");
+      if (daysWrap) daysWrap.style.opacity = isNoExpiry ? "0.45" : "1";
+      if (hourWrap) hourWrap.style.opacity = isNoExpiry ? "0.45" : "1";
+      if (hsWrap) hsWrap.style.display = mode === "ALL_DATA" ? "flex" : "none";
+    }
+
+    function renderRetentionStatus(cfg) {
+      if (!cfg) return;
+      document.getElementById("retMode").value = cfg.mode || "ALL_DATA";
+      document.getElementById("retDays").value = cfg.retentionDays ?? 7;
+      document.getElementById("retDailyHour").value = cfg.dailyRunHour ?? 2;
+      document.getElementById("retIncludeHandshakes").checked = Boolean(cfg.includeHandshakes);
+      syncRetentionModeUi();
+
+      const badge = document.getElementById("retStatusBadge");
+      const statMode = document.getElementById("statMode");
+      const statDays = document.getElementById("statDays");
+      if (cfg.mode === "NO_EXPIRY") {
+        badge.className = "badge neutral";
+        badge.textContent = "NO EXPIRY (DISABLED)";
+        statMode.textContent = "Disabled";
+        statDays.textContent = "Data kept indefinitely";
+      } else if (cfg.mode === "LOGS_ONLY") {
+        badge.className = "badge info";
+        badge.textContent = `LOGS ONLY · ${cfg.retentionDays}d`;
+        statMode.textContent = "Logs Only";
+        statDays.textContent = `Expires after ${cfg.retentionDays} day(s)`;
+      } else {
+        badge.className = "badge ok";
+        badge.textContent = `ALL DATA · ${cfg.retentionDays}d`;
+        statMode.textContent = "All Data";
+        statDays.textContent = `Expires after ${cfg.retentionDays} day(s)`;
+      }
+
+      const lastRunStr = cfg.lastRunAt
+        ? `${new Date(cfg.lastRunAt).toLocaleString()} (${cfg.lastRunTrigger || "AUTO"}, deleted ${cfg.lastRunSummary?.totalDeleted ?? 0})`
+        : "Never run yet";
+      const nextRunStr = cfg.nextRunAt ? new Date(cfg.nextRunAt).toLocaleString() : "Disabled (No Expiry)";
+      document.getElementById("statLastRun").textContent = cfg.lastRunAt ? new Date(cfg.lastRunAt).toLocaleString() : "Never";
+      document.getElementById("statLastDeleted").textContent = cfg.lastRunAt
+        ? `${cfg.lastRunTrigger || "AUTO"} · Deleted ${cfg.lastRunSummary?.totalDeleted ?? 0} record(s)`
+        : "No cleanup runs yet";
+      document.getElementById("statNextRun").textContent = nextRunStr;
+      document.getElementById("retMetaInfo").innerHTML =
+        `<strong>Last Run:</strong> ${esc(lastRunStr)} &nbsp;·&nbsp; <strong>Next Daily Run:</strong> ${esc(nextRunStr)}`;
+    }
+
+    async function loadRetentionPolicy() {
+      try {
+        const res = await fetch("/api/admin/retention");
+        if (!res.ok) throw new Error("Failed to load retention policy");
+        const data = await res.json();
+        if (data.config) renderRetentionStatus(data.config);
+      } catch (err) {
+        showBanner("bad", err.message);
+      }
+    }
+
+    async function saveRetentionPolicy() {
+      const btn = document.getElementById("btnSaveRetention");
+      btn.disabled = true;
+      try {
+        const payload = {
+          mode: document.getElementById("retMode").value,
+          retentionDays: Number(document.getElementById("retDays").value),
+          dailyRunHour: Number(document.getElementById("retDailyHour").value),
+          includeHandshakes: document.getElementById("retIncludeHandshakes").checked,
+        };
+        const res = await fetch("/api/admin/retention", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to save policy");
+        renderRetentionStatus(data.config);
+        showBanner("ok", data.message || "Retention policy saved.");
+      } catch (err) {
+        showBanner("bad", err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function triggerManualRetention(purgeAllLogsOnly = false) {
+      const mode = purgeAllLogsOnly ? "LOGS_ONLY" : document.getElementById("retMode").value;
+      const days = purgeAllLogsOnly ? 0 : Number(document.getElementById("retDays").value);
+      if (!purgeAllLogsOnly && mode === "NO_EXPIRY") {
+        showBanner("bad", "Retention mode is set to No Expiry. Switch to Logs Only or All Data first, or click 'Remove All Logs Now'.");
+        return;
+      }
+      const confirmMsg = purgeAllLogsOnly
+        ? "Permanently delete ALL traffic logs right now?"
+        : `Run manual cleanup now (${mode}, removing records older than ${days} day(s))?`;
+      if (!confirm(confirmMsg)) return;
+
+      const btn = document.getElementById(purgeAllLogsOnly ? "btnPurgeAllLogsNow" : "btnRunRetentionNow");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/admin/retention/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode, retentionDays: days }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Cleanup failed");
+        if (data.config) renderRetentionStatus(data.config);
+        const total = data.result?.totalDeleted ?? 0;
+        showBanner("ok", data.result?.skipped ? data.result.reason : `Manual cleanup finished: removed ${total} record(s).`);
+      } catch (err) {
+        showBanner("bad", err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    loadRetentionPolicy();
+  </script>
+</body>
+</html>

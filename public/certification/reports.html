@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Certification Reports · ChargeRoam CertLab</title>
+  <link rel="stylesheet" href="/certification/css/cert-theme.css" />
+  <script src="/certification/js/cert-api.js"></script>
+  <script src="/certification/js/cert-layout.js"></script>
+</head>
+<body>
+  <div id="certShell" class="cert-shell">
+    <div class="cert-main">
+      <header class="cert-topbar">
+        <div>
+          <h1 id="certPageTitle">Certification Reports</h1>
+          <p id="certPageSubtitle">Evidence-based PDF &amp; Excel compliance reports with formal approval workflow</p>
+        </div>
+      </header>
+      <main class="cert-content">
+        <div class="card">
+          <div class="table-wrap" id="reportsTable"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script>
+    (async () => {
+      const user = await initCertLayout({ active: "reports", title: "Certification Reports", subtitle: "Download masked PDF/Excel certification reports and manage approval sign-offs" });
+      if (!user) return;
+      async function load() {
+        const data = await CertAPI.request("/reports");
+        document.getElementById("reportsTable").innerHTML = data.reports.length
+          ? `<table><thead><tr><th>Certificate #</th><th>Report ID</th><th>Assessment</th><th>Version</th><th>Decision</th><th>Status</th><th>Generated</th><th>Exports</th><th>Workflow</th></tr></thead><tbody>` +
+            data.reports.map(r => `
+              <tr>
+                <td class="mono"><strong>${CertAPI.esc(r.certificateNumber)}</strong></td>
+                <td class="mono">${CertAPI.esc(r.reportId)}</td>
+                <td class="mono"><a href="/certification/projects/${r.projectId}" style="color:var(--accent)">${CertAPI.esc(r.assessmentId)}</a></td>
+                <td>v${r.versionNumber}</td>
+                <td>${CertAPI.badge(r.decision)}</td>
+                <td>${CertAPI.badge(r.status)}</td>
+                <td class="muted">${CertAPI.fmtDate(r.createdAt)}</td>
+                <td>
+                  <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/pdf">PDF</a>
+                  <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/excel">Excel</a>
+                  <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/md">MD</a>
+                </td>
+                <td style="white-space:nowrap">
+                  ${r.status === "DRAFT" && CertAPI.hasPerm("reports:generate") ? `<button class="btn btn-secondary btn-sm" onclick="wf('${r.reportId}','SUBMIT')">Submit</button>` : ""}
+                  ${CertAPI.hasPerm("reports:approve") && r.status !== "APPROVED" ? `<button class="btn btn-primary btn-sm" onclick="wf('${r.reportId}','APPROVE')">Approve</button> <button class="btn btn-danger btn-sm" onclick="wf('${r.reportId}','REJECT')">Reject</button>` : ""}
+                </td>
+              </tr>`).join("") + `</tbody></table>`
+          : `<div class="empty">No certification reports generated yet. Open a project and click <strong>Generate Report</strong>.</div>`;
+      }
+      window.wf = async (id, action) => {
+        const comment = prompt(`Optional comment for ${action}:`) || "";
+        await CertAPI.request(`/reports/${id}/workflow`, { method: "POST", body: JSON.stringify({ action, comment }) });
+        CertAPI.toast(`Report ${action} completed.`, "success");
+        load();
+      };
+      await load();
+    })();
+  </script>
+</body>
+</html>
