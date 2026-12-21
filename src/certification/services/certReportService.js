@@ -281,29 +281,112 @@ function renderReportPdfBuffer(report) {
       report.decisionReasons.forEach((r) => doc.text(`• ${r}`));
     }
 
-    // Section 3: Module-wise Analysis
+    // Section 3: Module-wise Analysis (properly aligned table with explicit X/Y columns)
     sectionHeader("3. Module-wise Compliance Analysis");
-    doc.fontSize(8.5).font("Helvetica-Bold").fillColor("#0f172a");
-    doc.text("Module", 45, doc.y, { width: 170, continued: true });
-    doc.text("App.", { width: 45, continued: true });
-    doc.text("Pass", { width: 45, continued: true });
-    doc.text("Fail", { width: 45, continued: true });
-    doc.text("Warn", { width: 45, continued: true });
-    doc.text("Crit", { width: 45, continued: true });
-    doc.text("Score %", { width: 65 });
-    doc.moveDown(0.2);
-
-    doc.font("Helvetica").fillColor("#1e293b");
-    for (const m of report.moduleAnalysis || []) {
-      if (doc.y > doc.page.height - 70) doc.addPage();
-      doc.text(m.module, 45, doc.y, { width: 170, continued: true });
-      doc.text(String(m.applicable), { width: 45, continued: true });
-      doc.text(String(m.pass), { width: 45, continued: true });
-      doc.text(String(m.fail), { width: 45, continued: true });
-      doc.text(String(m.warning), { width: 45, continued: true });
-      doc.text(String(m.criticalIssues), { width: 45, continued: true });
-      doc.text(`${m.compliancePct}%`, { width: 65 });
+    const tableX = 45;
+    const tableW = doc.page.width - 90; // 505.28pt on A4
+    const cols = [
+      { key: "module", label: "Module", width: 155, align: "left" },
+      { key: "applicable", label: "App.", width: 38, align: "right" },
+      { key: "executed", label: "Exec.", width: 38, align: "right" },
+      { key: "pass", label: "Pass", width: 38, align: "right" },
+      { key: "fail", label: "Fail", width: 38, align: "right" },
+      { key: "warning", label: "Warn", width: 38, align: "right" },
+      { key: "blocked", label: "Blk.", width: 38, align: "right" },
+      { key: "notApplicable", label: "N/A", width: 36, align: "right" },
+      { key: "criticalIssues", label: "Crit.", width: 36, align: "right" },
+      { key: "compliancePct", label: "Score %", width: 50, align: "right" },
+    ];
+    let colX = tableX;
+    for (const c of cols) {
+      c.x = colX;
+      colX += c.width;
     }
+
+    const drawModuleHeader = (y) => {
+      doc.rect(tableX, y, tableW, 20).fill("#0f172a");
+      doc.font("Helvetica-Bold").fontSize(8).fillColor("#ffffff");
+      for (const c of cols) {
+        doc.text(c.label, c.x + 4, y + 6, { width: c.width - 8, align: c.align, lineBreak: false });
+      }
+      return y + 20;
+    };
+
+    let rowY = drawModuleHeader(doc.y);
+    const modRows = report.moduleAnalysis || [];
+    modRows.forEach((m, idx) => {
+      if (rowY > doc.page.height - 75) {
+        doc.addPage();
+        rowY = drawModuleHeader(45);
+      }
+      const rowH = 19;
+      doc.rect(tableX, rowY, tableW, rowH).fill(idx % 2 === 1 ? "#f8fafc" : "#ffffff");
+      doc.moveTo(tableX, rowY + rowH).lineTo(tableX + tableW, rowY + rowH).strokeColor("#e2e8f0").lineWidth(0.5).stroke();
+
+      doc.fontSize(8.2);
+      for (const c of cols) {
+        let val = m[c.key] ?? 0;
+        let color = "#1e293b";
+        let fontName = "Helvetica";
+        if (c.key === "module") {
+          fontName = "Helvetica-Bold";
+          val = String(val);
+        } else if (c.key === "compliancePct") {
+          fontName = "Helvetica-Bold";
+          const pct = Number(val) || 0;
+          color = pct >= 95 ? "#059669" : pct >= 80 ? "#b45309" : "#dc2626";
+          val = `${pct}%`;
+        } else if (c.key === "pass" && Number(val) > 0) {
+          color = "#059669";
+        } else if (c.key === "fail" && Number(val) > 0) {
+          color = "#dc2626";
+        } else if (c.key === "warning" && Number(val) > 0) {
+          color = "#d97706";
+        } else if (c.key === "criticalIssues" && Number(val) > 0) {
+          fontName = "Helvetica-Bold";
+          color = "#dc2626";
+        }
+        doc.font(fontName).fillColor(color).text(String(val), c.x + 4, rowY + 5, {
+          width: c.width - 8,
+          align: c.align,
+          lineBreak: false,
+        });
+      }
+      rowY += rowH;
+    });
+
+    // Total summary row
+    if (modRows.length) {
+      const totalRowH = 20;
+      if (rowY > doc.page.height - 65) {
+        doc.addPage();
+        rowY = 45;
+      }
+      doc.rect(tableX, rowY, tableW, totalRowH).fill("#e2e8f0");
+      const totalVals = {
+        module: "TOTAL",
+        applicable: ov.applicable ?? 0,
+        executed: ov.executed ?? 0,
+        pass: ov.pass ?? 0,
+        fail: ov.fail ?? 0,
+        warning: ov.warning ?? 0,
+        blocked: ov.blocked ?? 0,
+        notApplicable: ov.notApplicable ?? 0,
+        criticalIssues: ov.criticalIssues ?? 0,
+        compliancePct: `${ov.compliancePct ?? 0}%`,
+      };
+      doc.font("Helvetica-Bold").fontSize(8.3).fillColor("#0f172a");
+      for (const c of cols) {
+        doc.text(String(totalVals[c.key]), c.x + 4, rowY + 6, {
+          width: c.width - 8,
+          align: c.align,
+          lineBreak: false,
+        });
+      }
+      rowY += totalRowH;
+    }
+    doc.x = 45;
+    doc.y = rowY + 10;
 
     // Section 4: Technical Findings & Breaking Issues
     sectionHeader("4. Breaking Issues, Root Cause Analysis & Recommendations");
