@@ -2,7 +2,7 @@
   "ocpiVersion": "2.2.1",
   "definitionVersion": "1.0.0",
   "sourceFile": "OCPI_2.2.1_Conformance_Test_Cases.xlsx",
-  "generatedAt": "2026-12-19T18:06:49.502Z",
+  "generatedAt": "2026-12-21T03:50:30.145Z",
   "totalCount": 161,
   "moduleCount": 153,
   "e2eCount": 8,
@@ -118,7 +118,7 @@
           "expected": "Request rejected with HTTP 401 Unauthorized."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": null,
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -181,7 +181,7 @@
           "expected": "Request rejected with HTTP 401 Unauthorized."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": null,
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -244,7 +244,7 @@
           "expected": "Rejected because OCPI 2.2.1 mandates Base64-encoded credentials tokens."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": null,
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -307,7 +307,7 @@
           "expected": "Request rejected with HTTP 401 Unauthorized."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": null,
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -370,7 +370,7 @@
           "expected": "Response echoes matching X-Request-ID and X-Correlation-ID headers."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -496,7 +496,7 @@
           "expected": "Contains status_code (int), timestamp (RFC 3339 UTC), optional status_message (string) and data."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "ocpi.2_2_1.versions.response.json",
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -622,7 +622,7 @@
           "expected": "Returns HTTP 405 Method Not Allowed."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": null,
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -685,7 +685,7 @@
           "expected": "Returns HTTP 404 Not Found."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.version_details.response.json",
+      "schemaRef": null,
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -748,7 +748,7 @@
           "expected": "Accepted; when routed, response swaps from <-> to headers."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -811,7 +811,7 @@
           "expected": "Succeeds; configuration modules are point-to-point and must NOT require routing headers."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "ocpi.2_2_1.versions.response.json",
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -876,7 +876,7 @@
           "expected": "Returns <=2 items; includes X-Total-Count, X-Limit, and Link: <...>; rel=\"next\" header."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -939,7 +939,7 @@
           "expected": "X-Total-Count and X-Limit present; Link header with rel=\"next\" MUST be omitted."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -1002,7 +1002,7 @@
           "expected": "Only objects with date_from <= last_updated < date_to are returned."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -1128,7 +1128,7 @@
           "expected": "Handled consistently per OCPI 2.2.1 case-insensitivity rules."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "transport_and_format.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -1254,7 +1254,7 @@
           "expected": "data.version === '2.2.1'; data.endpoints[] contains valid identifier, role (SENDER|RECEIVER), url."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": "ocpi.2_2_1.version_details.response.json",
       "specReference": "version_information_endpoint.asciidoc",
       "dependencies": [
         "VER-ALL-001"
@@ -1319,7 +1319,7 @@
           "expected": "endpoints includes identifier: 'credentials' (mandatory in 2.2.1)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": "ocpi.2_2_1.version_details.response.json",
       "specReference": "version_information_endpoint.asciidoc",
       "dependencies": [
         "VER-ALL-001"
@@ -1384,7 +1384,7 @@
           "expected": "CPO advertises locations/tariffs/sessions/cdrs as SENDER & tokens/commands as RECEIVER (inverse for eMSP)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": "ocpi.2_2_1.version_details.response.json",
       "specReference": "version_information_endpoint.asciidoc",
       "dependencies": [
         "VER-ALL-001"
@@ -1449,7 +1449,7 @@
           "expected": "Rejected with HTTP 401 Unauthorized."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": null,
       "specReference": "version_information_endpoint.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -1512,7 +1512,7 @@
           "expected": "Returns HTTP 404 or OCPI 3002 (Unsupported version)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": null,
       "specReference": "version_information_endpoint.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -1575,7 +1575,7 @@
           "expected": "Every url is a valid absolute http(s):// URL without broken segments."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": "ocpi.2_2_1.version_details.response.json",
       "specReference": "version_information_endpoint.asciidoc",
       "dependencies": [
         "VER-ALL-001"
@@ -1898,7 +1898,7 @@
           "expected": "Registration removed; subsequent calls with Token C return HTTP 401."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "credentials.asciidoc",
       "dependencies": [
         "CRD-ALL-001"
@@ -1963,7 +1963,7 @@
           "expected": "Token A must be invalidated once POST /credentials succeeds."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.versions.response.json",
+      "schemaRef": null,
       "specReference": "credentials.asciidoc",
       "dependencies": [
         "CRD-ALL-001"
@@ -2028,7 +2028,7 @@
           "expected": "Rejected with HTTP 405 Method Not Allowed (must use PUT to update)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.credentials.response.json",
+      "schemaRef": null,
       "specReference": "credentials.asciidoc",
       "dependencies": [
         "CRD-ALL-001"
@@ -2093,7 +2093,7 @@
           "expected": "Rejected with HTTP 405 Method Not Allowed."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.credentials.response.json",
+      "schemaRef": null,
       "specReference": "credentials.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -2219,7 +2219,7 @@
           "expected": "Returns OCPI 3001 (Unable to use the client's API)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.credentials.response.json",
+      "schemaRef": null,
       "specReference": "credentials.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -2282,7 +2282,7 @@
           "expected": "Returns OCPI 3002 (Unsupported version)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.credentials.response.json",
+      "schemaRef": null,
       "specReference": "credentials.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -2345,7 +2345,7 @@
           "expected": "Rejected with HTTP 400 / OCPI 2001."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.credentials.response.json",
+      "schemaRef": null,
       "specReference": "credentials.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -2408,7 +2408,7 @@
           "expected": "Rejected; valid roles are CPO, EMSP, HUB, NAP, NSP, OTHER, SCSP."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.credentials.response.json",
+      "schemaRef": null,
       "specReference": "credentials.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -2849,7 +2849,7 @@
           "expected": "Returns HTTP 404 or OCPI 2003 (Unknown location)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.locations.response.json",
+      "schemaRef": null,
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -2912,7 +2912,7 @@
           "expected": "Returns HTTP 404 or OCPI 2003."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.location.response.json",
+      "schemaRef": null,
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -2975,7 +2975,7 @@
           "expected": "Returns HTTP 404 or OCPI 2003."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.evse.response.json",
+      "schemaRef": null,
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -3227,7 +3227,7 @@
           "expected": "Location stored successfully by eMSP."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.empty.json",
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -3355,7 +3355,7 @@
           "expected": "Existing Location replaced; GET reflects updated values."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.empty.json",
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_locations.asciidoc",
       "dependencies": [
         "LOC-EMSP-001"
@@ -3420,7 +3420,7 @@
           "expected": "Only patched fields & last_updated modified; other fields preserved."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.empty.json",
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_locations.asciidoc",
       "dependencies": [
         "LOC-EMSP-001"
@@ -3485,7 +3485,7 @@
           "expected": "EVSE added/replaced under Location."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.evse.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -3548,7 +3548,7 @@
           "expected": "Each valid status & last_updated persisted accurately."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.evse.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_locations.asciidoc",
       "dependencies": [
         "LOC-EMSP-005"
@@ -3613,7 +3613,7 @@
           "expected": "Connector added/replaced under EVSE."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.connector.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -3676,7 +3676,7 @@
           "expected": "Connector tariff_ids & last_updated updated."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.connector.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_locations.asciidoc",
       "dependencies": [
         "LOC-EMSP-007"
@@ -3806,7 +3806,7 @@
           "expected": "Returns HTTP 404 or OCPI 2003 (Unknown location)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.empty.json",
+      "schemaRef": null,
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -3869,7 +3869,7 @@
           "expected": "Rejected with HTTP 400 / OCPI 2001."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.empty.json",
+      "schemaRef": null,
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -3932,7 +3932,7 @@
           "expected": "Rejected with HTTP 400 / OCPI 2001."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.empty.json",
+      "schemaRef": null,
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -3995,7 +3995,7 @@
           "expected": "Rejected with HTTP 400 / OCPI 2001 (last_updated is required on PATCH)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.evse.response.json",
+      "schemaRef": null,
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -4058,7 +4058,7 @@
           "expected": "Rejected with HTTP 400 / OCPI 2001."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.empty.json",
+      "schemaRef": null,
       "specReference": "mod_locations.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -4373,7 +4373,7 @@
           "expected": "Tariff stored successfully."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_tariffs.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -4436,7 +4436,7 @@
           "expected": "Complex Tariff stored accurately."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_tariffs.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -4564,7 +4564,7 @@
           "expected": "Tariff updated and reflected on GET."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_tariffs.asciidoc",
       "dependencies": [
         "TAR-EMSP-001"
@@ -4629,7 +4629,7 @@
           "expected": "Tariff deleted; subsequent GET returns HTTP 404 or OCPI 2003."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_tariffs.asciidoc",
       "dependencies": [
         "TAR-EMSP-001"
@@ -5135,7 +5135,7 @@
           "expected": "data.allowed === 'ALLOWED', includes token object & optional authorization_reference."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.tokens.authorize.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.tokens.authorize.response",
       "specReference": "mod_tokens.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -5198,7 +5198,7 @@
           "expected": "Defaults to TokenType RFID per OCPI 2.2.1 spec and returns AuthorizationInfo."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.tokens.authorize.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.tokens.authorize.response",
       "specReference": "mod_tokens.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -5261,7 +5261,7 @@
           "expected": "data.allowed is BLOCKED | EXPIRED | NO_CREDIT | NOT_ALLOWED (with valid token object)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.tokens.authorize.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.tokens.authorize.response",
       "specReference": "mod_tokens.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -5324,7 +5324,7 @@
           "expected": "Returns AuthorizationInfo; may echo scoped location."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.tokens.authorize.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.tokens.authorize.response",
       "specReference": "mod_tokens.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -5387,7 +5387,7 @@
           "expected": "Returns OCPI 2004 (Unknown Token)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.tokens.authorize.response.json",
+      "schemaRef": null,
       "specReference": "mod_tokens.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -5450,7 +5450,7 @@
           "expected": "Rejected with HTTP 400 / OCPI 2001."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.tokens.authorize.response.json",
+      "schemaRef": null,
       "specReference": "mod_tokens.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -5513,7 +5513,7 @@
           "expected": "Token stored by CPO."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_tokens.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -5576,7 +5576,7 @@
           "expected": "Stored separately (composite key is country_code + party_id + uid + type)."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_tokens.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -5704,7 +5704,7 @@
           "expected": "Patched fields & last_updated stored."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_tokens.asciidoc",
       "dependencies": [
         "TOK-CPO-001"
@@ -5769,7 +5769,7 @@
           "expected": "Returns HTTP 404 or OCPI 2004."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.tokens.response.json",
+      "schemaRef": null,
       "specReference": "mod_tokens.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -6147,7 +6147,7 @@
           "expected": "Rejected with HTTP 400 / OCPI 2001 (date_from is mandatory on GET /sessions in 2.2.1)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.sessions.response.json",
+      "schemaRef": null,
       "specReference": "mod_sessions.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -6210,7 +6210,7 @@
           "expected": "Returns valid ChargingPreferencesResponse (ACCEPTED | NOT_POSSIBLE | DEPARTURE_REQUIRED | ENERGY_NEED_REQUIRED | PROFILE_TYPE_NOT_SUPPORTED)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.charging_preferences.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.charging_preferences.response",
       "specReference": "mod_sessions.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -6273,7 +6273,7 @@
           "expected": "Returns HTTP 404 or OCPI 2003."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.charging_preferences.response.json",
+      "schemaRef": null,
       "specReference": "mod_sessions.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -6336,7 +6336,7 @@
           "expected": "Session created and stored by eMSP."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_sessions.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -6464,7 +6464,7 @@
           "expected": "Session metering fields updated accurately."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_sessions.asciidoc",
       "dependencies": [
         "SES-EMSP-001"
@@ -6529,7 +6529,7 @@
           "expected": "Session marked COMPLETED with final end_date_time & kwh."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_sessions.asciidoc",
       "dependencies": [
         "SES-EMSP-001"
@@ -6594,7 +6594,7 @@
           "expected": "cdr_token has country_code, party_id, uid, type, contract_id; auth_method is AUTH_REQUEST|COMMAND|WHITELIST."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_sessions.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -7161,7 +7161,7 @@
           "expected": "CDR stored; response MUST include HTTP Location header pointing to created CDR URL."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_cdrs.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -7289,7 +7289,7 @@
           "expected": "Accepted and all cost breakdowns preserved."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_cdrs.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -7352,7 +7352,7 @@
           "expected": "Credit CDR accepted; Location header returned."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_cdrs.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -7415,7 +7415,7 @@
           "expected": "Accepted and signed_data preserved intact."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_cdrs.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -7478,7 +7478,7 @@
           "expected": "Returns HTTP 404 or OCPI 2003."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.cdrs.response.json",
+      "schemaRef": null,
       "specReference": "mod_cdrs.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8171,7 +8171,7 @@
           "expected": "Sync CommandResponse { result: 'REJECTED' } or OCPI 2003."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.commands.response.json",
+      "schemaRef": null,
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8234,7 +8234,7 @@
           "expected": "Sync REJECTED or Async CommandResult EVSE_OCCUPIED / EVSE_INOPERATIVE."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.commands.response.json",
+      "schemaRef": null,
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8297,7 +8297,7 @@
           "expected": "Sync CommandResponse { result: 'REJECTED' } or HTTP 400 / OCPI 2001."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.commands.response.json",
+      "schemaRef": null,
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8360,7 +8360,7 @@
           "expected": "Sync CommandResponse { result: 'UNKNOWN_SESSION' }."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.commands.response.json",
+      "schemaRef": null,
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8423,7 +8423,7 @@
           "expected": "Async CommandResult { result: 'UNKNOWN_RESERVATION' } or Sync REJECTED."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.commands.response.json",
+      "schemaRef": null,
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8486,7 +8486,7 @@
           "expected": "HTTP 400 / OCPI 2001 or Sync CommandResponse { result: 'REJECTED' }."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.commands.response.json",
+      "schemaRef": null,
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8549,7 +8549,7 @@
           "expected": "Returns HTTP 404 or HTTP 400 / OCPI 2001."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.commands.response.json",
+      "schemaRef": null,
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8612,7 +8612,7 @@
           "expected": "Rejected with HTTP 400 / OCPI 2001."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.commands.response.json",
+      "schemaRef": null,
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8675,7 +8675,7 @@
           "expected": "eMSP acknowledges with HTTP 200 / OCPI 1000."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8738,7 +8738,7 @@
           "expected": "eMSP acknowledges HTTP 200 / OCPI 1000 and updates command state."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -8801,7 +8801,7 @@
           "expected": "Returns HTTP 404 or OCPI 2003."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.commands.response.json",
+      "schemaRef": null,
       "specReference": "mod_commands.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -9116,7 +9116,7 @@
           "expected": "Sync ChargingProfileResponse { result: 'UNKNOWN_SESSION' }."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.chargingprofiles.response.json",
+      "schemaRef": null,
       "specReference": "mod_charging_profiles.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -9179,7 +9179,7 @@
           "expected": "Rejected with HTTP 400 / OCPI 2001."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.chargingprofiles.response.json",
+      "schemaRef": null,
       "specReference": "mod_charging_profiles.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -9305,7 +9305,7 @@
           "expected": "Acknowledged with HTTP 200 / OCPI 1000."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.chargingprofiles.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_charging_profiles.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -9368,7 +9368,7 @@
           "expected": "Acknowledged with HTTP 200 / OCPI 1000."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.chargingprofiles.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_charging_profiles.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -9431,7 +9431,7 @@
           "expected": "Returns paginated array of ClientInfo (party_id, country_code, role, status, last_updated)."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.hubclientinfo.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.hubclientinfos.response",
       "specReference": "mod_hub_client_info.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -9494,7 +9494,7 @@
           "expected": "Only matching ClientInfo records returned."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.hubclientinfo.response.json",
+      "schemaRef": "inline:ocpi.2_2_1.hubclientinfos.response",
       "specReference": "mod_hub_client_info.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -9557,7 +9557,7 @@
           "expected": "ClientInfo stored by connected party."
         }
       ],
-      "schemaRef": null,
+      "schemaRef": "inline:ocpi.2_2_1.empty.response",
       "specReference": "mod_hub_client_info.asciidoc",
       "dependencies": [],
       "rcaTemplate": {
@@ -9620,7 +9620,7 @@
           "expected": "Returns stored ClientInfo object."
         }
       ],
-      "schemaRef": "ocpi.2_2_1.clientinfo.response.json",
+      "schemaRef": "ocpi.2_2_1.hubclientinfo.response.json",
       "specReference": "mod_hub_client_info.asciidoc",
       "dependencies": [],
       "rcaTemplate": {

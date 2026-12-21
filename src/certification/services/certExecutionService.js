@@ -283,6 +283,29 @@ function buildRequestSpec(tc, project, auth, ctx = {}) {
             const ok = eps.some((e) => e.identifier === "credentials");
             return [{ rule: "Credentials Endpoint Advertised", status: ok ? "PASS" : "FAIL", expected: "identifier: credentials", actual: ok ? "present" : "missing", message: ok ? "credentials endpoint advertised." : "Mandatory credentials endpoint is missing." }];
           }
+          if (id === "VER-ALL-004") {
+            const sutRole = String(project.ocpiConfig.role || "CPO").toUpperCase();
+            const expectedMap =
+              sutRole === "CPO"
+                ? { locations: "SENDER", tariffs: "SENDER", sessions: "SENDER", cdrs: "SENDER", tokens: "RECEIVER", commands: "RECEIVER" }
+                : sutRole === "EMSP"
+                ? { locations: "RECEIVER", tariffs: "RECEIVER", sessions: "RECEIVER", cdrs: "RECEIVER", tokens: "SENDER", commands: "SENDER" }
+                : {};
+            const mismatches = [];
+            for (const [modName, expRole] of Object.entries(expectedMap)) {
+              const ok = eps.some((e) => e.identifier === modName && e.role === expRole);
+              if (!ok) mismatches.push(`${modName}:${expRole}`);
+            }
+            return [{
+              rule: `Role-Specific Interfaces (${sutRole})`,
+              status: mismatches.length === 0 ? "PASS" : "FAIL",
+              expected: Object.entries(expectedMap).map(([k, v]) => `${k}:${v}`).join(", "),
+              actual: eps.map((e) => `${e.identifier}:${e.role}`).join(", "),
+              message: mismatches.length === 0
+                ? `All ${sutRole} module interfaces advertise accurate SENDER/RECEIVER roles.`
+                : `Missing or mismatched ${sutRole} interface(s): ${mismatches.join(", ")}`,
+            }];
+          }
           if (id === "VER-ALL-007") {
             const bad = eps.filter((e) => {
               try { const u = new URL(e.url); return !["http:", "https:"].includes(u.protocol); } catch { return true; }

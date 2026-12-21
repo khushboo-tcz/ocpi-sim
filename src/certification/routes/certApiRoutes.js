@@ -52,7 +52,7 @@ const {
 const { getAllConfigs, updateConfig } = require("../services/certConfigService");
 const { recordCertAudit, listCertAuditLogs } = require("../services/certAuditService");
 const { getCallbackEvents } = require("../engine/callbackRegistry");
-const { listSchemasForVersion } = require("../engine/schemaValidator");
+const { listSchemasForVersion, getRawSchema } = require("../engine/schemaValidator");
 
 /* -------------------------------------------------------------------------- */
 /* PUBLIC CERTIFICATION AUTH ROUTES                                           */
@@ -427,6 +427,17 @@ router.patch("/catalogue/:id", requireCertPermission("catalogue:manage"), async 
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });
   }
+});
+
+router.get("/catalogue/reseed", (req, res) => res.status(405).json({ success: false, error: "Use POST." }));
+
+router.get("/schemas/:schemaName", async (req, res) => {
+  const schemaName = String(req.params.schemaName || "").trim();
+  const schema = getRawSchema(schemaName);
+  if (!schema) {
+    return res.status(404).json({ success: false, error: `Schema "${schemaName}" not found.` });
+  }
+  return res.json({ success: true, schemaName, schema });
 });
 
 router.post("/catalogue/reseed", requireCertPermission("catalogue:manage"), async (req, res) => {

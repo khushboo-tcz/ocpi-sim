@@ -415,6 +415,22 @@ async function seedCatalogueFromJson(jsonPath = DEFAULT_JSON_PATH) {
 
   const res = await CertTestCase.bulkWrite(ops, { ordered: false });
   const inserted = res.upsertedCount || 0;
+
+  // Keep schemaRef in sync on previously seeded records (fixes stale mappings without touching custom edits)
+  const schemaSyncOps = cases.map((tc) => ({
+    updateOne: {
+      filter: {
+        ocpiVersion: tc.ocpiVersion,
+        testCaseId: tc.testCaseId,
+        definitionVersion: tc.definitionVersion,
+      },
+      update: { $set: { schemaRef: tc.schemaRef } },
+    },
+  }));
+  if (schemaSyncOps.length) {
+    await CertTestCase.bulkWrite(schemaSyncOps, { ordered: false });
+  }
+
   if (inserted > 0) {
     console.log(`[Certification][Catalogue] Seeded ${inserted} OCPI 2.2.1 test cases into ocpi_certification_testcases.`);
   }

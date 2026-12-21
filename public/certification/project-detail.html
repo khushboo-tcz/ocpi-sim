@@ -71,11 +71,30 @@
       });
     });
 
-    function openDetailModal(title, html) {
+    function openDetailModal(title, html, wide = false) {
       document.getElementById("detailModalTitle").textContent = title;
       document.getElementById("detailModalBody").innerHTML = html;
+      const box = document.querySelector("#detailModal .modal");
+      if (box) box.classList.toggle("modal-wide", Boolean(wide));
       document.getElementById("detailModal").classList.add("open");
     }
+
+    window.copyJsonPanel = async (elId, label) => {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      try {
+        await navigator.clipboard.writeText(el.textContent || "");
+        CertAPI.toast(`Copied ${label}`, "success");
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = el.textContent || "";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+        CertAPI.toast(`Copied ${label}`, "success");
+      }
+    };
 
     async function loadProject() {
       const data = await CertAPI.request(`/projects/${projectId}`);
@@ -340,23 +359,75 @@
       };
     };
 
-    window.inspectExec = (executionId) => {
+    window.inspectExec = async (executionId) => {
       const m = currentData.matrix.find(x => x.latestExecution?.executionId === executionId);
       if (!m) return;
       const ex = m.latestExecution;
+      const schemaRef = m.testCase?.schemaRef || null;
+      const respBodyJson = JSON.stringify(ex.response?.body ?? null, null, 2);
+      const reqJson = JSON.stringify(ex.request ?? null, null, 2);
+      const respHeadersJson = JSON.stringify({
+        httpStatus: ex.response?.httpStatus ?? null,
+        ocpiStatus: ex.response?.ocpiStatus ?? null,
+        ocpiStatusMessage: ex.response?.ocpiStatusMessage ?? null,
+        headers: ex.response?.headers ?? {},
+      }, null, 2);
+
       openDetailModal(`${ex.testCaseId} · ${ex.status}`, `
-        <p>${CertAPI.badge(ex.status)} ${CertAPI.badge(ex.severity)} <span class="muted">Run #${ex.runNumber} · ${ex.durationMs ?? "—"}ms · ${CertAPI.fmtDate(ex.executedAt)}</span></p>
+        <p>${CertAPI.badge(ex.status)} ${CertAPI.badge(ex.severity)} <span class="muted">Run #${ex.runNumber} · ${ex.durationMs ?? "—"}ms · ${CertAPI.fmtDate(ex.executedAt)}${schemaRef ? ` · Schema: <code class="mono">${CertAPI.esc(schemaRef)}</code>` : ""}</span></p>
         <h4>Validation Checks</h4>
         <table><thead><tr><th>Rule</th><th>Status</th><th>Details</th></tr></thead><tbody>
         ${(ex.validationResults || []).map(v => `<tr><td>${CertAPI.esc(v.rule)}</td><td>${CertAPI.badge(v.status)}</td><td>${CertAPI.esc(v.message)}</td></tr>`).join("")}
         </tbody></table>
-        <h4 style="margin-top:12px">Request (Masked)</h4>
-        <pre class="json-box">${CertAPI.esc(JSON.stringify(ex.request, null, 2))}</pre>
-        <h4>Response (Masked)</h4>
-        <pre class="json-box">${CertAPI.esc(JSON.stringify(ex.response, null, 2))}</pre>
-        ${ex.findings?.rootCause ? `<p><strong>Root Cause:</strong> ${CertAPI.esc(ex.findings.rootCause)}</p>` : ""}
+
+        <div class="side-by-side">
+          <div class="json-panel">
+            <div class="json-panel-bar">
+              <strong title="${CertAPI.esc(schemaRef || "No 2xx schema")}">Expected Schema ${schemaRef ? `<span class="muted mono">(${CertAPI.esc(schemaRef)})</span>` : ""}</strong>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="copyJsonPanel('dbgSchemaPre','Expected Schema')">Copy Schema</button>
+            </div>
+            <pre class="json-box" id="dbgSchemaPre">${schemaRef ? "Loading schema…" : "// No 2xx JSON schema applies to this test case (e.g. Negative / E2E test)."}</pre>
+          </div>
+          <div class="json-panel">
+            <div class="json-panel-bar">
+              <strong>Actual Response JSON Body</strong>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="copyJsonPanel('dbgRespBodyPre','Response Body')">Copy Body</button>
+            </div>
+            <pre class="json-box" id="dbgRespBodyPre">${CertAPI.esc(respBodyJson)}</pre>
+          </div>
+        </div>
+
+        <div class="side-by-side">
+          <div class="json-panel">
+            <div class="json-panel-bar">
+              <strong>Request Sent (Masked)</strong>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="copyJsonPanel('dbgReqPre','Request')">Copy</button>
+            </div>
+            <pre class="json-box" id="dbgReqPre">${CertAPI.esc(reqJson)}</pre>
+          </div>
+          <div class="json-panel">
+            <div class="json-panel-bar">
+              <strong>Response Status &amp; Headers (Masked)</strong>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="copyJsonPanel('dbgRespHdrPre','Response Headers')">Copy</button>
+            </div>
+            <pre class="json-box" id="dbgRespHdrPre">${CertAPI.esc(respHeadersJson)}</pre>
+          </div>
+        </div>
+
+        ${ex.findings?.rootCause ? `<p style="margin-top:12px"><strong>Root Cause:</strong> ${CertAPI.esc(ex.findings.rootCause)}</p>` : ""}
         ${ex.findings?.recommendation ? `<p><strong>Recommendation:</strong> ${CertAPI.esc(ex.findings.recommendation)}</p>` : ""}
-      `);
+      `, true);
+
+      if (schemaRef) {
+        try {
+          const sRes = await CertAPI.request(`/schemas/${encodeURIComponent(schemaRef)}`);
+          const pre = document.getElementById("dbgSchemaPre");
+          if (pre) pre.textContent = JSON.stringify(sRes.schema, null, 2);
+        } catch (err) {
+          const pre = document.getElementById("dbgSchemaPre");
+          if (pre) pre.textContent = `// Could not load schema "${schemaRef}": ${err.message}`;
+        }
+      }
     };
 
     window.workflowReport = async (reportId, action) => {

@@ -525,6 +525,52 @@ tr:hover td { background: var(--surface-alt); }
   overflow-y: auto;
   padding: 20px 22px;
 }
+.modal.modal-wide {
+  max-width: 1220px;
+}
+.side-by-side {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 14px;
+}
+@media (max-width: 900px) {
+  .side-by-side {
+    grid-template-columns: 1fr;
+  }
+}
+.json-panel {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.json-panel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.json-panel-bar strong {
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.json-panel pre.json-box {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  max-height: 400px;
+  flex: 1;
+}
 .modal-header {
   display: flex;
   justify-content: space-between;
