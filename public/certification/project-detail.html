@@ -492,34 +492,10 @@
         }).join("")}
         </tbody></table>
 
-        ${(() => {
+        <div id="fieldComparisonMount">${(() => {
           const fc = ex.findings?.fieldComparison;
-          if (!fc) return "";
-          const present = fc.mandatoryPresent || [];
-          const missing = fc.mandatoryMissing || [];
-          const extras = fc.extraFields || [];
-          return `
-            <div class="card" style="margin:14px 0 6px;padding:12px 14px;background:var(--surface-alt)">
-              <div class="card-header" style="margin-bottom:8px">
-                <strong style="font-size:13px">Pure OCPI 2.2.1 Field Comparison</strong>
-                <span class="muted" style="font-size:11.5px">Mandatory present: <strong style="color:var(--pass)">${present.length}/${fc.mandatoryTotal ?? (present.length + missing.length)}</strong> · Missing: <strong style="color:${missing.length ? "var(--fail)" : "var(--pass)"}">${missing.length}</strong> · Extra (not required): <strong style="color:${extras.length ? "var(--warn)" : "var(--pass)"}">${extras.length}</strong></span>
-              </div>
-              <div class="grid-3" style="gap:10px;font-size:12px">
-                <div>
-                  <div class="muted" style="font-weight:700;margin-bottom:4px">✓ Mandatory Fields Present (${present.length})</div>
-                  ${present.length ? present.map(f => `<span class="badge b-pass mono" style="margin:2px">${CertAPI.esc(f)}</span>`).join("") : `<span class="muted">None</span>`}
-                </div>
-                <div>
-                  <div class="muted" style="font-weight:700;margin-bottom:4px">✗ Mandatory Fields Missing (${missing.length})</div>
-                  ${missing.length ? missing.map(f => `<span class="badge b-fail mono" style="margin:2px">${CertAPI.esc(f)}</span>`).join("") : `<span class="badge b-pass">None missing ✓</span>`}
-                </div>
-                <div>
-                  <div class="muted" style="font-weight:700;margin-bottom:4px">⚠ Extra Fields (Not Required by 2.2.1) (${extras.length})</div>
-                  ${extras.length ? extras.map(f => `<span class="badge b-warn mono" style="margin:2px" title="Not required by pure OCPI 2.2.1">${CertAPI.esc(f)}</span>`).join("") : `<span class="badge b-pass">None (strict match)</span>`}
-                </div>
-              </div>
-            </div>`;
-        })()}
+          return fc ? renderFieldComparisonCard(fc) : "";
+        })()}</div>
 
         <div class="side-by-side">
           <div class="json-panel">
@@ -564,12 +540,86 @@
           const sRes = await CertAPI.request(`/schemas/${encodeURIComponent(schemaRef)}`);
           const pre = document.getElementById("dbgSchemaPre");
           if (pre) pre.textContent = JSON.stringify(sRes.schema, null, 2);
+          // Fallback: also render Pure OCPI 2.2.1 Field Comparison for older saved runs lacking findings.fieldComparison
+          const fcMount = document.getElementById("fieldComparisonMount");
+          if (fcMount && !ex.findings?.fieldComparison && ex.response?.body && typeof ex.response.body === "object") {
+            const fc = computeClientFieldComparison(sRes.schema, ex.response.body);
+            if (fc) fcMount.innerHTML = renderFieldComparisonCard(fc);
+          }
         } catch (err) {
           const pre = document.getElementById("dbgSchemaPre");
           if (pre) pre.textContent = `// Could not load schema "${schemaRef}": ${err.message}`;
         }
       }
     };
+
+    function renderFieldComparisonCard(fc) {
+      const present = fc.mandatoryPresent || [];
+      const missing = fc.mandatoryMissing || [];
+      const extras = fc.extraFields || [];
+      return `
+        <div class="card" style="margin:14px 0 6px;padding:12px 14px;background:var(--surface-alt)">
+          <div class="card-header" style="margin-bottom:8px">
+            <strong style="font-size:13px">Pure OCPI 2.2.1 Field Comparison</strong>
+            <span class="muted" style="font-size:11.5px">Mandatory present: <strong style="color:var(--pass)">${present.length}/${fc.mandatoryTotal ?? (present.length + missing.length)}</strong> · Missing: <strong style="color:${missing.length ? "var(--fail)" : "var(--pass)"}">${missing.length}</strong> · Extra (not required): <strong style="color:${extras.length ? "var(--warn)" : "var(--pass)"}">${extras.length}</strong></span>
+          </div>
+          <div class="grid-3" style="gap:10px;font-size:12px">
+            <div>
+              <div class="muted" style="font-weight:700;margin-bottom:4px">✓ Mandatory Fields Present (${present.length})</div>
+              ${present.length ? present.map(f => `<span class="badge b-pass mono" style="margin:2px">${CertAPI.esc(f)}</span>`).join("") : `<span class="muted">None</span>`}
+            </div>
+            <div>
+              <div class="muted" style="font-weight:700;margin-bottom:4px">✗ Mandatory Fields Missing (${missing.length})</div>
+              ${missing.length ? missing.map(f => `<span class="badge b-fail mono" style="margin:2px">${CertAPI.esc(f)}</span>`).join("") : `<span class="badge b-pass">None missing ✓</span>`}
+            </div>
+            <div>
+              <div class="muted" style="font-weight:700;margin-bottom:4px">⚠ Extra Fields (Not Required by 2.2.1) (${extras.length})</div>
+              ${extras.length ? extras.map(f => `<span class="badge b-warn mono" style="margin:2px" title="Not required by pure OCPI 2.2.1">${CertAPI.esc(f)}</span>`).join("") : `<span class="badge b-pass">None (strict match)</span>`}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function computeClientFieldComparison(schemaObj, payload) {
+      if (!schemaObj || !payload || typeof payload !== "object") return null;
+      const defs = schemaObj.definitions || {};
+      const deref = (s) => (s && s.$ref ? defs[s.$ref.replace(/^#\/definitions\//, "")] || s : s);
+      const root = deref(schemaObj);
+      const present = [];
+      const missing = [];
+      const extras = [];
+
+      const checkObj = (sch, obj, prefix) => {
+        if (!sch || !obj || typeof obj !== "object" || Array.isArray(obj)) return;
+        const req = Array.isArray(sch.required) ? sch.required : [];
+        const props = sch.properties || {};
+        for (const k of req) {
+          if (Object.prototype.hasOwnProperty.call(obj, k) && obj[k] !== undefined) present.push(`${prefix}${k}`);
+          else missing.push(`${prefix}${k}`);
+        }
+        if (sch.additionalProperties === false) {
+          for (const k of Object.keys(obj)) {
+            if (!Object.prototype.hasOwnProperty.call(props, k)) extras.push(`${prefix}${k}`);
+          }
+        }
+      };
+
+      checkObj(root, payload, "");
+      const dataSch = deref(root?.properties?.data);
+      if (dataSch?.type === "array" && Array.isArray(payload.data) && payload.data.length) {
+        const itemSch = deref(dataSch.items);
+        checkObj(itemSch, payload.data[0], "data[0].");
+      } else if (dataSch?.type === "object" && payload.data && typeof payload.data === "object") {
+        checkObj(dataSch, payload.data, "data.");
+      }
+
+      return {
+        mandatoryPresent: present,
+        mandatoryMissing: missing,
+        mandatoryTotal: present.length + missing.length,
+        extraFields: [...new Set(extras)],
+      };
+    }
 
     window.clearSingleTc = async (tcId, retestAfter = false) => {
       const msg = retestAfter
