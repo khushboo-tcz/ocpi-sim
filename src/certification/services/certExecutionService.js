@@ -1264,6 +1264,27 @@ async function toggleWarningIgnored({
   return { execution: newExec.toObject(), score };
 }
 
+/**
+ * Clear all execution history and waived flags for a single test case within a project,
+ * resetting it back to NOT_EXECUTED so it can be retested completely fresh.
+ */
+async function clearTestCaseExecutions({ projectDoc, testCaseId }) {
+  const tcId = String(testCaseId || "").trim().toUpperCase();
+  if (!tcId) throw new Error("testCaseId is required.");
+
+  const del = await CertExecution.deleteMany({
+    projectId: projectDoc._id,
+    testCaseId: tcId,
+  });
+
+  const score = await recomputeProjectScore(projectDoc._id);
+  return {
+    testCaseId: tcId,
+    deletedCount: del.deletedCount || 0,
+    score,
+  };
+}
+
 module.exports = {
   generateExecutionId,
   generateRunId,
@@ -1272,5 +1293,6 @@ module.exports = {
   executeBatch,
   recordManualResult,
   toggleWarningIgnored,
+  clearTestCaseExecutions,
   getProjectTestMatrix,
 };

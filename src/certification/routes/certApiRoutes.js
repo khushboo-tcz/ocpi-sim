@@ -40,6 +40,7 @@ const {
   executeBatch,
   recordManualResult,
   toggleWarningIgnored,
+  clearTestCaseExecutions,
   getProjectTestMatrix,
 } = require("../services/certExecutionService");
 const { listProjectIssues, updateIssueLifecycle } = require("../services/certIssueService");
@@ -536,6 +537,32 @@ router.post("/projects/:id/execute", requireCertPermission("tests:execute"), asy
     return res.json({ success: true, ...out });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.delete("/projects/:id/executions/testcase/:testCaseId", requireCertPermission("tests:execute"), async (req, res) => {
+  try {
+    const doc = await getProjectDocForUser(req.params.id, req.certUser);
+    if (!doc) return res.status(404).json({ success: false, error: "Project not found or access denied." });
+
+    const out = await clearTestCaseExecutions({
+      projectDoc: doc,
+      testCaseId: req.params.testCaseId,
+    });
+    await recordCertAudit({
+      user: req.certUser,
+      projectId: doc._id,
+      category: "EXECUTION",
+      action: "CLEAR_TESTCASE_EXECUTIONS",
+      summary: `Cleared ${out.deletedCount} execution(s) and waived flags for ${out.testCaseId} on ${doc.assessmentId}`,
+      targetType: "CertProject",
+      targetId: doc._id,
+      metadata: { testCaseId: out.testCaseId, deletedCount: out.deletedCount },
+      req,
+    });
+    return res.json({ success: true, ...out });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
   }
 });
 

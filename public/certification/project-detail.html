@@ -255,6 +255,7 @@
               <td style="white-space:nowrap">
                 ${CertAPI.hasPerm("tests:execute") ? `<button class="btn btn-primary btn-sm" onclick="runSingle('${m.testCase.testCaseId}')">Run</button> <button class="btn btn-secondary btn-sm" onclick="openManual('${m.testCase.testCaseId}')">Mark</button>` : ""}
                 ${m.latestExecution ? `<button class="btn btn-secondary btn-sm" onclick="inspectExec('${m.latestExecution.executionId}')">View</button>` : ""}
+                ${CertAPI.hasPerm("tests:execute") && m.attemptCount > 0 ? `<button class="btn btn-danger btn-sm" title="Clear previous results &amp; waived flags for ${m.testCase.testCaseId}" onclick="clearSingleTc('${m.testCase.testCaseId}', false)">Clear</button>` : ""}
               </td>
             </tr>`;
           }).join("") + `</tbody></table>`;
@@ -463,7 +464,13 @@
       }, null, 2);
 
       openDetailModal(`${ex.testCaseId} · ${ex.status}`, `
-        <p style="margin:0 0 10px">${CertAPI.badge(ex.status)} ${CertAPI.badge(ex.severity)} <span class="muted">Run #${ex.runNumber} · ${ex.durationMs ?? "—"}ms · ${CertAPI.fmtDate(ex.executedAt)}${schemaRef ? ` · Schema: <code class="mono">${CertAPI.esc(schemaRef)}</code>` : ""}</span></p>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <p style="margin:0">${CertAPI.badge(ex.status)} ${CertAPI.badge(ex.severity)} <span class="muted">Run #${ex.runNumber} · ${ex.durationMs ?? "—"}ms · ${CertAPI.fmtDate(ex.executedAt)}${schemaRef ? ` · Schema: <code class="mono">${CertAPI.esc(schemaRef)}</code>` : ""}</span></p>
+          ${CertAPI.hasPerm("tests:execute") ? `<div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-danger btn-sm" onclick="clearSingleTc('${ex.testCaseId}', false)">Clear Results &amp; Waivers</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="clearSingleTc('${ex.testCaseId}', true)">↻ Clear &amp; Retest Fresh</button>
+          </div>` : ""}
+        </div>
         <h4>Validation Checks <span class="muted" style="font-weight:400;font-size:11.5px">(Uncheck "Consider" on any FAIL/WARN to waive it — waived checks stay documented in reports)</span></h4>
         <table><thead><tr><th style="width:90px">Consider</th><th>Rule</th><th>Status</th><th>Details</th></tr></thead><tbody>
         ${(ex.validationResults || []).map((v, idx) => {
@@ -532,6 +539,38 @@
           const pre = document.getElementById("dbgSchemaPre");
           if (pre) pre.textContent = `// Could not load schema "${schemaRef}": ${err.message}`;
         }
+      }
+    };
+
+    window.clearSingleTc = async (tcId, retestAfter = false) => {
+      const msg = retestAfter
+        ? `Clear all previous results & waived flags for ${tcId} and run a completely fresh retest right now?`
+        : `Clear all previous results & waived flags for ${tcId}?\n\nThis resets ${tcId} back to NOT_EXECUTED (0 attempts) so you can retest fresh and re-select any waivers.`;
+      if (!confirm(msg)) return;
+      try {
+        const clr = await CertAPI.request(`/projects/${projectId}/executions/testcase/${encodeURIComponent(tcId)}`, {
+          method: "DELETE",
+        });
+        if (retestAfter) {
+          CertAPI.toast(`Cleared ${clr.deletedCount} run(s). Running fresh retest for ${tcId}…`);
+          const res = await CertAPI.request(`/projects/${projectId}/execute`, {
+            method: "POST",
+            body: JSON.stringify({ testCaseIds: [tcId] }),
+          });
+          await loadProject();
+          const latest = res.results?.[0];
+          if (latest?.executionId) {
+            window.inspectExec(latest.executionId);
+          }
+          CertAPI.toast(`${tcId} fresh retest complete: ${latest?.status || "DONE"}`, latest?.status === "PASS" ? "success" : "info");
+        } else {
+          document.getElementById("detailModal").classList.remove("open");
+          CertAPI.toast(`Cleared ${clr.deletedCount} result(s) & waivers for ${tcId}.`, "success");
+          await loadProject();
+          document.querySelector('[data-tab="testcases"]').click();
+        }
+      } catch (err) {
+        CertAPI.toast(err.message, "error");
       }
     };
 
