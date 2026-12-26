@@ -230,6 +230,7 @@ function evaluateTestResult(testCase, httpResult, extraChecks = []) {
   }
 
   // 4. Schema Validation (Ajv against official OCPI 2.2.1 schemas) for 2xx happy/schema tests
+  let fieldComparison = null;
   if (
     isJsonObject &&
     (httpStatus === 200 || httpStatus === 201) &&
@@ -240,19 +241,42 @@ function evaluateTestResult(testCase, httpResult, extraChecks = []) {
     if (schemaRef) {
       const schemaRes = validatePayloadAgainstSchema(schemaRef, body);
       if (!schemaRes.skipped) {
+        fieldComparison = schemaRes.fieldComparison || null;
+        const fc = fieldComparison || { mandatoryPresent: [], mandatoryMissing: [], mandatoryTotal: 0, extraFields: [] };
+        const coreOk = schemaRes.coreOk !== false;
+
+        // 4a. Mandatory & Standard OCPI 2.2.1 Fields (required, types, enums, formats)
         validationResults.push({
-          rule: `JSON Schema (${schemaRef})`,
-          status: schemaRes.ok ? "PASS" : "FAIL",
-          expected: "Conforms to OCPI 2.2.1 JSON schema",
-          actual: schemaRes.ok ? "Valid" : `${schemaRes.errors.length} schema violation(s)`,
-          message: schemaRes.ok
-            ? `Response strictly validates against ${schemaRef}.`
-            : schemaRes.errors.slice(0, 6).map((e) => `${e.path}: ${e.message}`).join("; "),
+          rule: `JSON Schema — Mandatory & Standard Fields (${schemaRef})`,
+          status: coreOk ? "PASS" : "FAIL",
+          expected: `All mandatory OCPI 2.2.1 fields valid (${fc.mandatoryTotal} required)`,
+          actual: coreOk
+            ? `${fc.mandatoryPresent.length}/${fc.mandatoryTotal} mandatory field(s) present & valid`
+            : `${schemaRes.coreErrors.length} standard/mandatory violation(s)`,
+          message: coreOk
+            ? `All mandatory OCPI 2.2.1 fields are present and valid (${fc.mandatoryPresent.length}/${fc.mandatoryTotal}).${fc.extraFields.length ? ` (${fc.extraFields.length} extra non-standard field(s) listed separately below.)` : ""}`
+            : schemaRes.coreErrors.slice(0, 8).map((e) => `${e.path}: ${e.message}`).join("; "),
         });
+
+        // 4b. Extra / Non-Standard Fields (separated cleanly as WARN — not hard-failing mandatory compliance!)
+        if (schemaRes.extraFields.length > 0) {
+          const extraList = schemaRes.extraFields.join(", ");
+          const msg = `${schemaRes.extraFields.length} extra field(s) returned that are NOT required or defined by pure OCPI 2.2.1: ${extraList}. Remove them for strict OCPI schema parity, or waive if intentionally kept for custom extensions.`;
+          validationResults.push({
+            rule: `Extra / Non-Standard Fields (${schemaRes.extraFields.length})`,
+            status: "WARN",
+            path: "$",
+            expected: "Only standard OCPI 2.2.1 fields (no extra properties)",
+            actual: extraList,
+            message: msg,
+          });
+          advice.push(msg);
+        }
+
         missingFields.push(...schemaRes.missingFields);
         invalidFields.push(...schemaRes.invalidFields);
-        if (!schemaRes.ok) {
-          breakingIssues.push(`Schema compliance failure against ${schemaRef} (${schemaRes.errors.length} violation(s)).`);
+        if (!coreOk) {
+          breakingIssues.push(`Mandatory/standard schema failure against ${schemaRef} (${schemaRes.coreErrors.length} violation(s)).`);
         }
       }
     }
@@ -365,6 +389,7 @@ function evaluateTestResult(testCase, httpResult, extraChecks = []) {
         invalidFields: [],
         breakingIssues: [],
         advice,
+        fieldComparison,
       },
     };
   }
@@ -383,6 +408,7 @@ function evaluateTestResult(testCase, httpResult, extraChecks = []) {
     advice: [...new Set(advice)],
     actualSummary,
     whyFailed: failedMessages.join(" | "),
+    fieldComparison,
   });
 }
 
@@ -396,6 +422,7 @@ function buildFailureEnvelope({
   advice,
   actualSummary,
   whyFailed,
+  fieldComparison = null,
 }) {
   const rca = testCase.rcaTemplate || {};
   const isBreaking =
@@ -433,6 +460,7 @@ function buildFailureEnvelope({
       advice: advice.length
         ? advice
         : ["Add automated OCPI 2.2.1 JSON schema validation to CI/CD to prevent regressions."],
+      fieldComparison,
     },
   };
 }

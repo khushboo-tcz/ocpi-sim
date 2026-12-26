@@ -130,6 +130,7 @@ const certExecutionSchema = new mongoose.Schema(
       invalidFields: { type: [String], default: [] },
       breakingIssues: { type: [String], default: [] },
       advice: { type: [String], default: [] },
+      fieldComparison: { type: mongoose.Schema.Types.Mixed, default: null },
     },
     issueLifecycle: {
       type: String,

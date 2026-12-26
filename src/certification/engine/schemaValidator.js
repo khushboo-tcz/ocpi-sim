@@ -164,16 +164,84 @@ function hasSchema(schemaName) {
   return indexSchemaFiles().has(schemaName);
 }
 
+/**
+ * Extract pure OCPI 2.2.1 mandatory vs extra-field comparison from a schema & response payload.
+ * Resolves the schema's top-level envelope & `data` object (when `data` is an object or array of objects).
+ */
+function buildFieldComparison(schemaObj, payload, extraFieldPaths = []) {
+  const result = {
+    envelopeRequired: [],
+    dataRequired: [],
+    mandatoryPresent: [],
+    mandatoryMissing: [],
+    mandatoryTotal: 0,
+    extraFields: [...new Set(extraFieldPaths)],
+  };
+  if (!schemaObj || !payload || typeof payload !== "object") return result;
+
+  // Unwrap draft-07 $ref -> #/definitions/...
+  let root = schemaObj;
+  if (schemaObj.$ref && schemaObj.definitions) {
+    const refName = schemaObj.$ref.replace(/^#\/definitions\//, "");
+    if (schemaObj.definitions[refName]) root = schemaObj.definitions[refName];
+  }
+
+  const envReq = Array.isArray(root.required) ? root.required : [];
+  result.envelopeRequired = envReq;
+  for (const k of envReq) {
+    if (Object.prototype.hasOwnProperty.call(payload, k) && payload[k] !== undefined) {
+      result.mandatoryPresent.push(k);
+    } else {
+      result.mandatoryMissing.push(k);
+    }
+  }
+
+  let dataSchema = root.properties?.data;
+  if (dataSchema?.$ref && schemaObj.definitions) {
+    const dName = dataSchema.$ref.replace(/^#\/definitions\//, "");
+    if (schemaObj.definitions[dName]) dataSchema = schemaObj.definitions[dName];
+  }
+
+  const sampleData = Array.isArray(payload.data) ? payload.data[0] : payload.data;
+  let objSchema = dataSchema;
+  if (dataSchema?.type === "array" && dataSchema.items) {
+    objSchema = dataSchema.items;
+    if (objSchema.$ref && schemaObj.definitions) {
+      const iName = objSchema.$ref.replace(/^#\/definitions\//, "");
+      if (schemaObj.definitions[iName]) objSchema = schemaObj.definitions[iName];
+    }
+  }
+
+  if (objSchema && Array.isArray(objSchema.required)) {
+    result.dataRequired = objSchema.required;
+    const prefix = Array.isArray(payload.data) ? "data[0]." : "data.";
+    for (const k of objSchema.required) {
+      if (sampleData && typeof sampleData === "object" && Object.prototype.hasOwnProperty.call(sampleData, k) && sampleData[k] !== undefined) {
+        result.mandatoryPresent.push(`${prefix}${k}`);
+      } else {
+        result.mandatoryMissing.push(`${prefix}${k}`);
+      }
+    }
+  }
+
+  result.mandatoryTotal = result.mandatoryPresent.length + result.mandatoryMissing.length;
+  return result;
+}
+
 function validatePayloadAgainstSchema(schemaFilename, payload) {
   const validate = getValidator(schemaFilename);
   if (!validate) {
     return {
       ok: true,
+      coreOk: true,
       skipped: true,
       schema: schemaFilename || null,
       errors: [],
+      coreErrors: [],
+      extraFields: [],
       missingFields: [],
       invalidFields: [],
+      fieldComparison: null,
     };
   }
 
@@ -181,32 +249,53 @@ function validatePayloadAgainstSchema(schemaFilename, payload) {
   const errors = (validate.errors || []).map((e) => {
     const instancePath = e.instancePath || "$";
     const missingProp = e.params?.missingProperty;
+    const extraProp = e.params?.additionalProperty;
     let message = e.message || "Schema validation error";
-    if (e.keyword === "enum" && Array.isArray(e.params?.allowedValues)) {
+    let fieldPath = instancePath;
+
+    if (missingProp) {
+      fieldPath = `${instancePath}/${missingProp}`.replace(/^\/\//, "/");
+    } else if (e.keyword === "additionalProperties" && extraProp) {
+      fieldPath = `${instancePath === "$" ? "$." : `${instancePath}.`}${extraProp}`;
+      message = `Extra field "${extraProp}" is not part of pure OCPI 2.2.1 schema (not required)`;
+    } else if (e.keyword === "enum" && Array.isArray(e.params?.allowedValues)) {
       message = `${message} (allowed: ${e.params.allowedValues.join(", ")})`;
     }
+
     return {
-      path: missingProp ? `${instancePath}/${missingProp}`.replace(/^\/\//, "/") : instancePath,
+      path: fieldPath,
       keyword: e.keyword,
+      extraProperty: extraProp || null,
       message,
       params: e.params || {},
     };
   });
 
-  const missingFields = errors
+  const extraErrors = errors.filter((e) => e.keyword === "additionalProperties");
+  const coreErrors = errors.filter((e) => e.keyword !== "additionalProperties");
+  const extraFields = [...new Set(extraErrors.map((e) => e.path))];
+
+  const missingFields = coreErrors
     .filter((e) => e.keyword === "required")
     .map((e) => e.path);
-  const invalidFields = errors
+  const invalidFields = coreErrors
     .filter((e) => e.keyword !== "required")
     .map((e) => `${e.path} (${e.message})`);
 
+  const rawSchemaObj = getRawSchema(schemaFilename);
+  const fieldComparison = buildFieldComparison(rawSchemaObj, payload, extraFields);
+
   return {
     ok: Boolean(ok),
+    coreOk: coreErrors.length === 0,
     skipped: false,
     schema: schemaFilename,
     errors,
+    coreErrors,
+    extraFields,
     missingFields: [...new Set(missingFields)],
     invalidFields: [...new Set(invalidFields)],
+    fieldComparison,
   };
 }
 
