@@ -930,6 +930,52 @@ async function executeSingleTestCase({
 
   const evalResult = evaluateTestResult(testCase, httpResult, extraChecks);
 
+  // Carry forward previously waived FAIL/WARN checks on the same rule name across reruns
+  const prevExec = await CertExecution.findOne({ projectId: projectDoc._id, testCaseId: testCase.testCaseId })
+    .sort({ executedAt: -1 })
+    .select("validationResults")
+    .lean();
+  const prevWaivers = new Map();
+  for (const pv of prevExec?.validationResults || []) {
+    if ((pv.status === "FAIL" || pv.status === "WARN") && pv.ignored && pv.rule) {
+      prevWaivers.set(pv.rule, {
+        ignoredBy: pv.ignoredBy || "",
+        ignoredAt: pv.ignoredAt || null,
+        ignoredReason: pv.ignoredReason || "",
+      });
+    }
+  }
+
+  let finalStatus = evalResult.status;
+  let finalBreaking = Boolean(evalResult.isBreaking);
+  let finalSummary = evalResult.actualSummary;
+  let finalWhyFailed = evalResult.findings?.whyFailed || "";
+  const finalValidation = (evalResult.validationResults || []).map((v) => {
+    const waiver = prevWaivers.get(v.rule);
+    if (waiver && (v.status === "FAIL" || v.status === "WARN")) {
+      return { ...v, ignored: true, ...waiver };
+    }
+    return v;
+  });
+
+  if (prevWaivers.size > 0) {
+    const activeFails = finalValidation.filter((v) => v.status === "FAIL" && !v.ignored);
+    const activeWarns = finalValidation.filter((v) => v.status === "WARN" && !v.ignored);
+    const reappliedCount = finalValidation.filter((v) => (v.status === "FAIL" || v.status === "WARN") && v.ignored).length;
+    if (reappliedCount > 0) {
+      finalStatus = activeFails.length > 0 ? "FAIL" : activeWarns.length > 0 ? "WARNING" : "PASS";
+      finalBreaking = activeFails.length > 0 ? finalBreaking : false;
+      finalSummary =
+        finalStatus === "PASS"
+          ? `PASS (${reappliedCount} waived check(s) preserved & documented in report)`
+          : `${finalStatus} (${activeFails.length} active fail, ${activeWarns.length} active warn, ${reappliedCount} waived)`;
+      finalWhyFailed =
+        activeFails.length > 0
+          ? activeFails.map((v) => `[${v.rule}] ${v.message}`).join(" | ")
+          : activeWarns.map((v) => `[${v.rule}] ${v.message}`).join(" | ");
+    }
+  }
+
   const exec = await CertExecution.create({
     executionId: generateExecutionId(),
     runId: activeRunId,
@@ -950,13 +996,16 @@ async function executeSingleTestCase({
       body: httpResult.response.body,
     },
     expectedSummary: testCase.expectedResult || `HTTP ${testCase.expectedHttp} / OCPI ${testCase.expectedOcpi}`,
-    actualSummary: evalResult.actualSummary,
-    validationResults: evalResult.validationResults,
-    status: evalResult.status,
+    actualSummary: finalSummary,
+    validationResults: finalValidation,
+    status: finalStatus,
     severity: testCase.severity || "HIGH",
-    isBreaking: Boolean(evalResult.isBreaking),
+    isBreaking: finalBreaking,
     durationMs: httpResult.durationMs,
-    findings: evalResult.findings,
+    findings: {
+      ...(evalResult.findings || {}),
+      whyFailed: finalWhyFailed,
+    },
     executedBy: user?.id || "SYSTEM",
     executedByName: user?.displayName || user?.username || "System",
     executedAt: new Date(),

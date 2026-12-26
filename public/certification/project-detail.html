@@ -240,6 +240,7 @@
             const vCls = vs === "CONFIRMED" ? "b-pass" : vs === "NEEDS_REVISION" ? "b-warn" : "b-neutral";
             const vTip = m.testCase.verifiedBy ? `${vs} by ${m.testCase.verifiedBy}` : "Click to confirm this test case";
             const canVerify = CertAPI.hasPerm("catalogue:manage") || CertAPI.hasPerm("tests:execute");
+            const waivedCnt = (m.latestExecution?.validationResults || []).filter(v => (v.status === "FAIL" || v.status === "WARN") && v.ignored).length;
             return `
             <tr>
               <td style="white-space:nowrap">${canVerify ? `<button type="button" class="badge ${vCls}" style="border:1px solid var(--border);cursor:pointer" title="${CertAPI.esc(vTip)}" onclick="toggleTcVerify('${m.testCase._id}','${vs}')">${vIcon}</button>` : `<span class="badge ${vCls}" title="${CertAPI.esc(vTip)}">${vIcon}</span>`}</td>
@@ -249,7 +250,7 @@
               <td>${CertAPI.esc(m.testCase.title)}</td>
               <td><span class="badge b-neutral">${CertAPI.esc(m.testCase.executionType)}</span></td>
               <td>${CertAPI.badge(m.severity)}</td>
-              <td>${CertAPI.badge(m.status)}</td>
+              <td style="white-space:nowrap">${CertAPI.badge(m.status)}${waivedCnt ? ` <span class="badge b-warn" title="${waivedCnt} check(s) waived & documented in report">⚑ ${waivedCnt} waived</span>` : ""}</td>
               <td>${m.attemptCount}</td>
               <td style="white-space:nowrap">
                 ${CertAPI.hasPerm("tests:execute") ? `<button class="btn btn-primary btn-sm" onclick="runSingle('${m.testCase.testCaseId}')">Run</button> <button class="btn btn-secondary btn-sm" onclick="openManual('${m.testCase.testCaseId}')">Mark</button>` : ""}
@@ -270,21 +271,68 @@
         ? `<div class="card"><div class="table-wrap"><table><thead><tr><th>Test ID</th><th>Module</th><th>HTTP / OCPI</th><th>Duration</th><th>Status</th><th>Summary</th><th></th></tr></thead><tbody>` +
           executed.map(m => {
             const ex = m.latestExecution;
+            const waivedCnt = (ex.validationResults || []).filter(v => (v.status === "FAIL" || v.status === "WARN") && v.ignored).length;
             return `<tr>
               <td class="mono">${CertAPI.esc(ex.testCaseId)}</td>
               <td>${CertAPI.esc(ex.module)}</td>
               <td class="mono">${ex.response?.httpStatus ?? "—"} / ${ex.response?.ocpiStatus ?? "—"}</td>
               <td>${ex.durationMs ?? "—"}ms</td>
-              <td>${CertAPI.badge(ex.status)}</td>
+              <td style="white-space:nowrap">${CertAPI.badge(ex.status)}${waivedCnt ? ` <span class="badge b-warn">⚑ ${waivedCnt} waived</span>` : ""}</td>
               <td>${CertAPI.esc(ex.actualSummary)}</td>
               <td><button class="btn btn-secondary btn-sm" onclick="inspectExec('${ex.executionId}')">Inspect</button></td>
             </tr>`;
           }).join("") + `</tbody></table></div></div>`
         : `<div class="card empty">No test executions yet.</div>`;
 
-      // 6. Issues & RCA Tab
+      // 6. Issues & RCA Tab (+ Dedicated Waived / Accepted Checks List)
       const issuesData = await CertAPI.request(`/issues?projectId=${projectId}`);
-      document.getElementById("tab-issues").innerHTML = issuesData.issues.length
+      const waivedItems = [];
+      for (const m of data.matrix) {
+        const ex = m.latestExecution;
+        if (!ex) continue;
+        (ex.validationResults || []).forEach((v, idx) => {
+          if ((v.status === "FAIL" || v.status === "WARN") && v.ignored) {
+            waivedItems.push({
+              executionId: ex.executionId,
+              ruleIdx: idx,
+              testCaseId: ex.testCaseId,
+              module: ex.module,
+              testStatus: ex.status,
+              originalStatus: v.status,
+              rule: v.rule,
+              message: v.message,
+              ignoredBy: v.ignoredBy || "Engineer",
+              ignoredReason: v.ignoredReason || "",
+            });
+          }
+        });
+      }
+
+      const waivedSectionHtml = `
+        <div class="card" style="border-left:4px solid var(--warn)">
+          <div class="card-header">
+            <h3 class="card-title">⚑ Waived / Accepted Checks (${waivedItems.length})</h3>
+            <span class="muted" style="font-size:11.5px">Persisted across reruns &amp; automatically included in PDF / Excel / Markdown reports</span>
+          </div>
+          ${waivedItems.length
+            ? `<div class="table-wrap"><table><thead><tr><th>Test ID</th><th>Original</th><th>Test Status</th><th>Rule</th><th>Waived By / Reason</th><th>Action</th></tr></thead><tbody>` +
+              waivedItems.map(w => `
+                <tr>
+                  <td class="mono"><strong>${CertAPI.esc(w.testCaseId)}</strong><div class="muted" style="font-size:11px">${CertAPI.esc(w.module)}</div></td>
+                  <td>${CertAPI.badge(w.originalStatus)}</td>
+                  <td>${CertAPI.badge(w.testStatus)}</td>
+                  <td><strong>${CertAPI.esc(w.rule)}</strong><div class="muted" style="font-size:11.5px">${CertAPI.esc(w.message)}</div></td>
+                  <td>${CertAPI.esc(w.ignoredBy)}${w.ignoredReason ? `<div class="muted" style="font-size:11.5px">"${CertAPI.esc(w.ignoredReason)}"</div>` : ""}</td>
+                  <td style="white-space:nowrap">
+                    <button class="btn btn-secondary btn-sm" onclick="inspectExec('${w.executionId}')">View</button>
+                    ${CertAPI.hasPerm("tests:execute") ? `<button class="btn btn-secondary btn-sm" onclick="restoreWaivedFromList('${w.executionId}', ${w.ruleIdx})">Restore</button>` : ""}
+                  </td>
+                </tr>`).join("") + `</tbody></table></div>`
+            : `<div class="empty" style="padding:16px">No checks have been waived yet. Uncheck <strong>Consider</strong> on any FAIL/WARN inside a test case's View modal.</div>`}
+        </div>
+      `;
+
+      document.getElementById("tab-issues").innerHTML = waivedSectionHtml + (issuesData.issues.length
         ? issuesData.issues.map(i => `
             <div class="card">
               <div class="card-header">
@@ -296,7 +344,7 @@
               <p><strong>Recommendation:</strong> ${CertAPI.esc(i.findings?.recommendation || "—")}</p>
               <p class="muted" style="font-size:12px"><strong>Spec:</strong> ${CertAPI.esc(i.findings?.violatedSpec || "—")}</p>
             </div>`).join("")
-        : `<div class="card empty">No failed or warning issues found yet.</div>`;
+        : `<div class="card empty">No active failed or warning issues found.</div>`);
 
       // 7. Reports Tab
       document.getElementById("tab-reports").innerHTML = `
@@ -484,6 +532,23 @@
           const pre = document.getElementById("dbgSchemaPre");
           if (pre) pre.textContent = `// Could not load schema "${schemaRef}": ${err.message}`;
         }
+      }
+    };
+
+    window.restoreWaivedFromList = async (executionId, ruleIdx) => {
+      const m = currentData.matrix.find(x => x.latestExecution?.executionId === executionId);
+      const v = m?.latestExecution?.validationResults?.[ruleIdx];
+      if (!v) return;
+      try {
+        const res = await CertAPI.request(`/projects/${projectId}/executions/${encodeURIComponent(executionId)}/warnings`, {
+          method: "PATCH",
+          body: JSON.stringify({ rule: v.rule, ignored: false, reason: "" }),
+        });
+        CertAPI.toast(`Restored "${v.rule}" on ${res.execution.testCaseId} → ${res.execution.status}`, "info");
+        await loadProject();
+        document.querySelector('[data-tab="issues"]').click();
+      } catch (err) {
+        CertAPI.toast(err.message, "error");
       }
     };
 
