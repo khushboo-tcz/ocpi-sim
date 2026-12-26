@@ -165,8 +165,8 @@ function hasSchema(schemaName) {
 }
 
 /**
- * Extract pure OCPI 2.2.1 mandatory vs extra-field comparison from a schema & response payload.
- * Resolves the schema's top-level envelope & `data` object (when `data` is an object or array of objects).
+ * Extract pure OCPI 2.2.1 mandatory, optional (for Level 3), and extra-field comparison
+ * from a JSON schema & response payload, walking envelope, data, and nested objects/arrays.
  */
 function buildFieldComparison(schemaObj, payload, extraFieldPaths = []) {
   const result = {
@@ -175,56 +175,117 @@ function buildFieldComparison(schemaObj, payload, extraFieldPaths = []) {
     mandatoryPresent: [],
     mandatoryMissing: [],
     mandatoryTotal: 0,
+    optionalPresent: [],
+    optionalMissing: [],
+    optionalTotal: 0,
+    optionalCoveragePct: 0,
     extraFields: [...new Set(extraFieldPaths)],
   };
   if (!schemaObj || !payload || typeof payload !== "object") return result;
 
-  // Unwrap draft-07 $ref -> #/definitions/...
-  let root = schemaObj;
-  if (schemaObj.$ref && schemaObj.definitions) {
-    const refName = schemaObj.$ref.replace(/^#\/definitions\//, "");
-    if (schemaObj.definitions[refName]) root = schemaObj.definitions[refName];
-  }
-
-  const envReq = Array.isArray(root.required) ? root.required : [];
-  result.envelopeRequired = envReq;
-  for (const k of envReq) {
-    if (Object.prototype.hasOwnProperty.call(payload, k) && payload[k] !== undefined) {
-      result.mandatoryPresent.push(k);
-    } else {
-      result.mandatoryMissing.push(k);
+  const defs = schemaObj.definitions || {};
+  const deref = (sch) => {
+    let cur = sch;
+    let guard = 0;
+    while (cur && typeof cur.$ref === "string" && guard < 6) {
+      const refName = cur.$ref.replace(/^#\/definitions\//, "");
+      if (!defs[refName]) break;
+      cur = defs[refName];
+      guard += 1;
     }
-  }
+    return cur;
+  };
 
-  let dataSchema = root.properties?.data;
-  if (dataSchema?.$ref && schemaObj.definitions) {
-    const dName = dataSchema.$ref.replace(/^#\/definitions\//, "");
-    if (schemaObj.definitions[dName]) dataSchema = schemaObj.definitions[dName];
-  }
+  const mandPresentSet = new Set();
+  const mandMissingSet = new Set();
+  const optPresentSet = new Set();
+  const optMissingSet = new Set();
 
-  const sampleData = Array.isArray(payload.data) ? payload.data[0] : payload.data;
-  let objSchema = dataSchema;
-  if (dataSchema?.type === "array" && dataSchema.items) {
-    objSchema = dataSchema.items;
-    if (objSchema.$ref && schemaObj.definitions) {
-      const iName = objSchema.$ref.replace(/^#\/definitions\//, "");
-      if (schemaObj.definitions[iName]) objSchema = schemaObj.definitions[iName];
+  const walkObject = (rawSch, obj, prefix, depth = 0, isEnvelope = false) => {
+    if (depth > 3) return;
+    const sch = deref(rawSch);
+    if (!sch || typeof sch !== "object") return;
+    // Handle anyOf/oneOf picking object branch when needed
+    if (!sch.properties && Array.isArray(sch.anyOf || sch.oneOf)) {
+      const branch = (sch.anyOf || sch.oneOf).map(deref).find((b) => b && (b.properties || b.type === "object" || b.type === "array"));
+      if (branch) return walkObject(branch, obj, prefix, depth, isEnvelope);
     }
-  }
 
-  if (objSchema && Array.isArray(objSchema.required)) {
-    result.dataRequired = objSchema.required;
-    const prefix = Array.isArray(payload.data) ? "data[0]." : "data.";
-    for (const k of objSchema.required) {
-      if (sampleData && typeof sampleData === "object" && Object.prototype.hasOwnProperty.call(sampleData, k) && sampleData[k] !== undefined) {
-        result.mandatoryPresent.push(`${prefix}${k}`);
+    const req = Array.isArray(sch.required) ? sch.required : [];
+    const props = sch.properties && typeof sch.properties === "object" ? sch.properties : {};
+    const hasSampleObj = Boolean(obj && typeof obj === "object" && !Array.isArray(obj));
+
+    if (isEnvelope) {
+      result.envelopeRequired = req;
+    } else if (depth === 1 && !result.dataRequired.length && req.length) {
+      result.dataRequired = req;
+    }
+
+    for (const k of req) {
+      const pathKey = `${prefix}${k}`;
+      if (hasSampleObj && Object.prototype.hasOwnProperty.call(obj, k) && obj[k] !== undefined && obj[k] !== null) {
+        mandPresentSet.add(pathKey);
       } else {
-        result.mandatoryMissing.push(`${prefix}${k}`);
+        mandMissingSet.add(pathKey);
       }
     }
-  }
 
+    for (const [k, propSch] of Object.entries(props)) {
+      // Skip envelope meta keys as optional payload fields when walking root envelope
+      if (isEnvelope && k === "data") {
+        if (hasSampleObj && Object.prototype.hasOwnProperty.call(obj, "data")) {
+          const dVal = obj.data;
+          const dSch = deref(propSch);
+          if (dSch?.type === "array" && dSch.items) {
+            if (Array.isArray(dVal) && dVal.length > 0) {
+              walkObject(dSch.items, dVal[0], "data[0].", depth + 1, false);
+            }
+          } else if (dVal && typeof dVal === "object" && !Array.isArray(dVal)) {
+            walkObject(dSch, dVal, "data.", depth + 1, false);
+          }
+        }
+        continue;
+      }
+
+      const pathKey = `${prefix}${k}`;
+      const isPresent =
+        hasSampleObj &&
+        Object.prototype.hasOwnProperty.call(obj, k) &&
+        obj[k] !== undefined &&
+        obj[k] !== null &&
+        !(typeof obj[k] === "string" && obj[k] === "");
+
+      if (!req.includes(k)) {
+        if (isPresent) optPresentSet.add(pathKey);
+        else optMissingSet.add(pathKey);
+      }
+
+      // Recurse into nested objects / first element of arrays (depth <= 2)
+      if (isPresent && depth < 2) {
+        const subSch = deref(propSch);
+        const val = obj[k];
+        if (subSch?.type === "array" && subSch.items && Array.isArray(val) && val.length > 0) {
+          walkObject(subSch.items, val[0], `${prefix}${k}[0].`, depth + 1, false);
+        } else if (subSch?.properties && val && typeof val === "object" && !Array.isArray(val)) {
+          walkObject(subSch, val, `${prefix}${k}.`, depth + 1, false);
+        }
+      }
+    }
+  };
+
+  walkObject(schemaObj, payload, "", 0, true);
+
+  result.mandatoryPresent = [...mandPresentSet];
+  result.mandatoryMissing = [...mandMissingSet];
   result.mandatoryTotal = result.mandatoryPresent.length + result.mandatoryMissing.length;
+  result.optionalPresent = [...optPresentSet];
+  result.optionalMissing = [...optMissingSet];
+  result.optionalTotal = result.optionalPresent.length + result.optionalMissing.length;
+  result.optionalCoveragePct =
+    result.optionalTotal > 0
+      ? Math.round((result.optionalPresent.length / result.optionalTotal) * 10000) / 100
+      : 100;
+
   return result;
 }
 
@@ -432,6 +493,7 @@ module.exports = {
   listSchemasForVersion,
   hasSchema,
   getRawSchema,
+  buildFieldComparison,
   validatePayloadAgainstSchema,
   resolveSchemaRef,
 };

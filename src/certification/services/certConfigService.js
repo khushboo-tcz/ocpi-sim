@@ -24,36 +24,43 @@ const DEFAULT_CONFIGS = [
       LEVEL_1: {
         label: "Level 1 · Pure OCPI 2.2.1 Mandatory",
         description:
-          "All mandatory OCPI 2.2.1 standard fields, endpoints, authentication, headers, and core business flows.",
+          "All mandatory OCPI 2.2.1 standard fields (across all schemas), required Level 1 endpoints (no hidden HTTP 200 OCPI errors), authentication, headers, and core business flows.",
         minCompliancePct: 95,
         maxCritical: 0,
         maxHigh: 0,
         requireAllExecuted: true,
+        requireLevel1Endpoints: true,
+        requireAllMandatoryFields: true,
       },
       LEVEL_2: {
         label: "Level 2 · x-cih Custom Solutions",
         description:
-          "Includes Level 1 plus customer-specific x-cih extensions/custom rules. Add LEVEL_2 test cases tagged with extensionTag \"x-cih\" in /certification/catalogue.",
+          "When disabled (default), Level 2 equals Level 1 (aliased, does not block Level 3). Enable and configure custom x-cih headers, JSON fields, or LEVEL_2 test cases when ready.",
+        enabled: false,
+        aliasOfLevel1WhenDisabled: true,
         extensionTag: "x-cih",
+        requiredHeaders: [],
+        requiredFieldsByModule: {},
         minCompliancePct: 95,
         maxCritical: 0,
         maxHigh: 0,
         requireAllExecuted: true,
         customRulesNote:
-          "Configure exact x-cih custom headers, fields, or API checks as LEVEL_2 test cases in Test Case Catalogue.",
+          "Currently Level 2 == Level 1. Enable above and define expected x-cih headers, JSON field paths, or LEVEL_2 catalogue test cases when ready.",
       },
       LEVEL_3: {
         label: "Level 3 · Full Optional Field Integration",
         description:
-          "Includes Level 1 & Level 2 plus optional OCPI 2.2.1 fields and extended features (Charging Profiles, Hub Client Info, Credit CDRs, Eichrecht signed_data, Reservations, Unlock Connector, VAT/min-max pricing, and P2 edge cases).",
+          "Includes Level 1 & Level 2 plus optional OCPI 2.2.1 JSON schema fields across tested responses and extended features (Charging Profiles, Hub Client Info, Credit CDRs, signed_data, Reservations, Unlock Connector, and P2 edge cases).",
         minCompliancePct: 90,
         maxCritical: 0,
         maxHigh: 2,
+        minOptionalFieldCoveragePct: 90,
         requireAllExecuted: true,
       },
     },
     description:
-      "3-tier certification definitions: Level 1 (Mandatory OCPI 2.2.1), Level 2 (x-cih custom solutions), Level 3 (Optional field integration).",
+      "3-tier certification definitions: Level 1 (Mandatory OCPI 2.2.1 + Endpoints), Level 2 (Configurable x-cih custom solutions — currently aliased to Level 1), Level 3 (Mandatory + Optional field integration).",
   },
   {
     key: "platform_settings",

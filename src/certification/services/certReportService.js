@@ -642,10 +642,10 @@ function renderReportMarkdown(report) {
   if (Array.isArray(report.levelBreakdown) && report.levelBreakdown.length) {
     lines.push("### Certification Level Readiness");
     lines.push("");
-    lines.push("| Level | Applicable | Executed | Pass | Fail | Critical | Score % | Status |");
-    lines.push("|---|---:|---:|---:|---:|---:|---:|---|");
+    lines.push("| Level | Applicable | Executed | Pass | Fail | Critical | Score % | Status | Note |");
+    lines.push("|---|---:|---:|---:|---:|---:|---:|---|---|");
     for (const lv of report.levelBreakdown) {
-      lines.push(`| ${mdCell(lv.label)} | ${lv.applicable} | ${lv.executed} | ${lv.pass} | ${lv.fail} | ${lv.criticalIssues} | ${lv.compliancePct}% | **${lv.status}** |`);
+      lines.push(`| ${mdCell(lv.label)} | ${lv.applicable} | ${lv.executed} | ${lv.pass} | ${lv.fail} | ${lv.criticalIssues} | ${lv.compliancePct}% | **${lv.status}** | ${mdCell(lv.note || "")} |`);
     }
     lines.push("");
   }

@@ -26,7 +26,46 @@
       if (!user) return;
       const data = await CertAPI.request("/config");
       const container = document.getElementById("configContainer");
-      container.innerHTML = data.configs.map(c => `
+      const lvlEntry = data.configs.find(c => c.key === "certification_levels");
+      const lv = lvlEntry?.value || {};
+      const l1 = lv.LEVEL_1 || {};
+      const l2 = lv.LEVEL_2 || {};
+      const l3 = lv.LEVEL_3 || {};
+
+      const levelFormHtml = `
+        <div class="card" style="border-left:4px solid var(--accent)">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Certification Levels (Level 1 / Level 2 x-cih / Level 3 Optional Fields)</h3>
+              <div class="muted" style="font-size:12px">When <strong>Level 2 (x-cih)</strong> is disabled, <strong>Level 2 equals Level 1</strong> and does not block Level 3. Enable it whenever you add custom x-cih headers/fields/rules.</div>
+            </div>
+            <button class="btn btn-primary btn-sm" id="saveLevelFormBtn">Save Level Settings</button>
+          </div>
+          <div class="grid-3" style="gap:14px">
+            <div style="border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface-alt)">
+              <div style="font-weight:700;margin-bottom:8px">Level 1 · Mandatory OCPI 2.2.1</div>
+              <div class="form-group"><label>Min Compliance %</label><input id="lv1Min" type="number" min="0" max="100" value="${l1.minCompliancePct ?? 95}" /></div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0;cursor:pointer"><input id="lv1Endpoints" type="checkbox" ${l1.requireLevel1Endpoints !== false ? "checked" : ""} style="width:15px;height:15px" /> Require Endpoint Pre-Check pass (0 HTTP 200 OCPI errors)</label>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0;cursor:pointer"><input id="lv1MandFields" type="checkbox" ${l1.requireAllMandatoryFields !== false ? "checked" : ""} style="width:15px;height:15px" /> Require 100% Mandatory OCPI JSON fields</label>
+            </div>
+            <div style="border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface-alt)">
+              <div style="font-weight:700;margin-bottom:8px">Level 2 · x-cih Custom Solutions</div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;margin-bottom:8px;cursor:pointer"><input id="lv2Enabled" type="checkbox" ${l2.enabled ? "checked" : ""} style="width:15px;height:15px" /> Enable Level 2 (off = Level 1 == Level 2)</label>
+              <div class="form-group"><label>Extension Tag</label><input id="lv2Tag" value="${CertAPI.esc(l2.extensionTag || "x-cih")}" /></div>
+              <div class="form-group"><label>Required Headers (comma-separated)</label><input id="lv2Headers" value="${CertAPI.esc((l2.requiredHeaders || []).join(", "))}" placeholder="e.g. x-cih-id, x-cih-version" /></div>
+              <div class="form-group"><label>Expected Rules Note</label><textarea id="lv2Note" style="min-height:54px" placeholder="Describe what x-cih requires...">${CertAPI.esc(l2.customRulesNote || "")}</textarea></div>
+            </div>
+            <div style="border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface-alt)">
+              <div style="font-weight:700;margin-bottom:8px">Level 3 · Mandatory + Optional Fields</div>
+              <div class="form-group"><label>Min Test Case Compliance %</label><input id="lv3Min" type="number" min="0" max="100" value="${l3.minCompliancePct ?? 90}" /></div>
+              <div class="form-group"><label>Min Optional JSON Field Coverage %</label><input id="lv3OptMin" type="number" min="0" max="100" value="${l3.minOptionalFieldCoveragePct ?? 90}" /></div>
+              <div class="muted" style="font-size:11.5px">Walks every non-required OCPI 2.2.1 property across schema-validated responses to compute optional field coverage.</div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      container.innerHTML = levelFormHtml + data.configs.map(c => `
         <div class="card">
           <div class="card-header">
             <div><h3 class="card-title mono">${CertAPI.esc(c.key)}</h3><div class="muted" style="font-size:12px">${CertAPI.esc(c.description || "")}</div></div>
@@ -35,6 +74,38 @@
           <textarea id="cfg-${CertAPI.esc(c.key)}" class="mono" style="width:100%;min-height:170px">${CertAPI.esc(JSON.stringify(c.value, null, 2))}</textarea>
         </div>
       `).join("");
+
+      document.getElementById("saveLevelFormBtn").onclick = async () => {
+        try {
+          const nextVal = {
+            ...lv,
+            LEVEL_1: {
+              ...l1,
+              minCompliancePct: Number(document.getElementById("lv1Min").value || 95),
+              requireLevel1Endpoints: Boolean(document.getElementById("lv1Endpoints").checked),
+              requireAllMandatoryFields: Boolean(document.getElementById("lv1MandFields").checked),
+            },
+            LEVEL_2: {
+              ...l2,
+              enabled: Boolean(document.getElementById("lv2Enabled").checked),
+              extensionTag: document.getElementById("lv2Tag").value.trim() || "x-cih",
+              requiredHeaders: document.getElementById("lv2Headers").value.split(",").map(s => s.trim()).filter(Boolean),
+              customRulesNote: document.getElementById("lv2Note").value.trim(),
+            },
+            LEVEL_3: {
+              ...l3,
+              minCompliancePct: Number(document.getElementById("lv3Min").value || 90),
+              minOptionalFieldCoveragePct: Number(document.getElementById("lv3OptMin").value || 90),
+            },
+          };
+          await CertAPI.request("/config/certification_levels", { method: "PUT", body: JSON.stringify({ value: nextVal }) });
+          const rawTa = document.getElementById("cfg-certification_levels");
+          if (rawTa) rawTa.value = JSON.stringify(nextVal, null, 2);
+          CertAPI.toast(`Saved certification level settings (Level 2 ${nextVal.LEVEL_2.enabled ? "ENABLED" : "disabled → Level 2 == Level 1"})`, "success");
+        } catch (err) {
+          CertAPI.toast(err.message, "error");
+        }
+      };
 
       window.saveCfg = async (key) => {
         try {

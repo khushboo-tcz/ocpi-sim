@@ -21,6 +21,20 @@ const { getApplicableTestCasesForProject } = require("./certCatalogueService");
 const { getConfigValue } = require("./certConfigService");
 const { calculateComplianceScore, DEFAULT_SCORING_CONFIG } = require("../utils/scoringUtil");
 const { computeTestCaseEndpointImpact } = require("./certEndpointMatrixService");
+const { getRawSchema, buildFieldComparison } = require("../engine/schemaValidator");
+
+function resolveFieldComparisonForScoring(tc, ex) {
+  const saved = ex?.findings?.fieldComparison;
+  if (saved && typeof saved === "object" && saved.optionalTotal !== undefined) {
+    return saved;
+  }
+  if (!ex?.response?.body || typeof ex.response.body !== "object" || !tc?.schemaRef) {
+    return saved || null;
+  }
+  const sch = getRawSchema(tc.schemaRef);
+  if (!sch) return saved || null;
+  return buildFieldComparison(sch, ex.response.body, saved?.extraFields || []);
+}
 
 function generateExecutionId() {
   return `EXE-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
@@ -769,10 +783,11 @@ async function recomputeProjectScore(projectId) {
   const project = await CertProject.findById(projectId);
   if (!project) return null;
 
-  const [applicable, executions, scoringCfg] = await Promise.all([
+  const [applicable, executions, scoringCfg, levelCfg] = await Promise.all([
     getApplicableTestCasesForProject(project),
     CertExecution.find({ projectId }).sort({ executedAt: -1 }).lean(),
     getConfigValue("scoring_2_2_1", DEFAULT_SCORING_CONFIG),
+    getConfigValue("certification_levels", {}),
   ]);
 
   const latestByCase = new Map();
@@ -790,10 +805,16 @@ async function recomputeProjectScore(projectId) {
       certificationLevel: tc.certificationLevel || "LEVEL_1",
       status: ex ? ex.status : "NOT_EXECUTED",
       severity: ex ? ex.severity : tc.severity,
+      fieldComparison: ex ? resolveFieldComparisonForScoring(tc, ex) : null,
+      responseHeaders: ex?.response?.headers || {},
+      requestHeaders: ex?.request?.headers || {},
     };
   });
 
-  const score = calculateComplianceScore(rows, scoringCfg);
+  const score = calculateComplianceScore(rows, scoringCfg, {
+    levelConfig: levelCfg || {},
+    endpointMatrix: project.lastEndpointMatrix || null,
+  });
 
   project.latestScore = {
     compliancePct: score.overall.compliancePct,
@@ -1145,10 +1166,11 @@ async function recordManualResult({
  * Returns the latest status matrix for all applicable test cases in a project.
  */
 async function getProjectTestMatrix(projectDoc) {
-  const [applicable, executions, scoringCfg] = await Promise.all([
+  const [applicable, executions, scoringCfg, levelCfg] = await Promise.all([
     getApplicableTestCasesForProject(projectDoc),
     CertExecution.find({ projectId: projectDoc._id }).sort({ executedAt: -1 }).lean(),
     getConfigValue("scoring_2_2_1", DEFAULT_SCORING_CONFIG),
+    getConfigValue("certification_levels", {}),
   ]);
 
   const latestMap = new Map();
@@ -1172,12 +1194,22 @@ async function getProjectTestMatrix(projectDoc) {
 
   const score = calculateComplianceScore(
     matrix.map((m) => ({
+      testCaseId: m.testCase.testCaseId,
       module: m.testCase.module,
       certificationLevel: m.testCase.certificationLevel || "LEVEL_1",
       status: m.status,
       severity: m.severity,
+      fieldComparison: m.latestExecution
+        ? resolveFieldComparisonForScoring(m.testCase, m.latestExecution)
+        : null,
+      responseHeaders: m.latestExecution?.response?.headers || {},
+      requestHeaders: m.latestExecution?.request?.headers || {},
     })),
-    scoringCfg
+    scoringCfg,
+    {
+      levelConfig: levelCfg || {},
+      endpointMatrix: projectDoc.lastEndpointMatrix || null,
+    }
   );
 
   return { matrix, score };
