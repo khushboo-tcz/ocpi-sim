@@ -1132,6 +1132,89 @@ async function getProjectTestMatrix(projectDoc) {
   return { matrix, score };
 }
 
+/**
+ * Toggle consideration (accept/ignore or restore) for a single FAIL or WARN rule on an execution.
+ * Creates a NEW immutable execution record preserving all original request/response evidence.
+ * Test case becomes PASS only when 0 active (un-ignored) FAIL rules and 0 active WARN rules remain.
+ */
+async function toggleWarningIgnored({
+  projectDoc,
+  executionId,
+  rule,
+  ignored = true,
+  reason = "",
+  user,
+}) {
+  const prev = await CertExecution.findOne({ projectId: projectDoc._id, executionId }).lean();
+  if (!prev) throw new Error("Execution record not found.");
+
+  const results = (prev.validationResults || []).map((v) => ({ ...v }));
+  const target = results.find(
+    (v) => v.rule === rule && (v.status === "WARN" || v.status === "FAIL")
+  );
+  if (!target) throw new Error(`FAIL/WARN rule "${rule}" not found on ${executionId}.`);
+
+  target.ignored = Boolean(ignored);
+  target.ignoredBy = ignored ? (user?.displayName || user?.username || "Engineer") : "";
+  target.ignoredAt = ignored ? new Date() : null;
+  target.ignoredReason = ignored ? String(reason || "").trim().slice(0, 500) : "";
+
+  const activeFails = results.filter((v) => v.status === "FAIL" && !v.ignored);
+  const activeWarns = results.filter((v) => v.status === "WARN" && !v.ignored);
+  const ignoredCount = results.filter((v) => (v.status === "FAIL" || v.status === "WARN") && v.ignored).length;
+
+  const nextStatus = activeFails.length > 0 ? "FAIL" : activeWarns.length > 0 ? "WARNING" : "PASS";
+  const runNumber = await getNextRunNumber(projectDoc._id, prev.testCaseId);
+
+  const baseSummary = String(prev.actualSummary || "")
+    .replace(/\s*\|\s*(PASS|WARNING|FAIL)\s*\(.*accepted.*\)$/i, "")
+    .replace(/^(PASS|WARNING|FAIL)\s*\([^)]*accepted[^)]*\)\s*/i, "")
+    .trim();
+  const statusNote =
+    nextStatus === "PASS" && ignoredCount > 0
+      ? `PASS (${ignoredCount} check(s) accepted/ignored & documented in report)`
+      : ignoredCount > 0
+      ? `${nextStatus} (${activeFails.length} active fail, ${activeWarns.length} active warn, ${ignoredCount} accepted)`
+      : baseSummary || nextStatus;
+
+  const newExec = await CertExecution.create({
+    executionId: generateExecutionId(),
+    runId: prev.runId || generateRunId(),
+    runNumber,
+    projectId: projectDoc._id,
+    assessmentId: projectDoc.assessmentId,
+    testCaseId: prev.testCaseId,
+    testCaseSnapshot: prev.testCaseSnapshot,
+    module: prev.module,
+    role: prev.role,
+    executionMode: prev.executionMode,
+    request: prev.request,
+    response: prev.response,
+    expectedSummary: prev.expectedSummary,
+    actualSummary: statusNote,
+    validationResults: results,
+    status: nextStatus,
+    severity: prev.severity,
+    isBreaking: activeFails.length > 0 ? prev.isBreaking : false,
+    durationMs: prev.durationMs,
+    findings: {
+      ...(prev.findings || {}),
+      whyFailed:
+        activeFails.length > 0
+          ? activeFails.map((v) => `[${v.rule}] ${v.message}`).join(" | ")
+          : activeWarns.map((v) => `[${v.rule}] ${v.message}`).join(" | "),
+    },
+    evidence: prev.evidence || [],
+    remarks: prev.remarks || "",
+    executedBy: user?.id || "SYSTEM",
+    executedByName: user?.displayName || user?.username || "Engineer",
+    executedAt: new Date(),
+  });
+
+  const score = await recomputeProjectScore(projectDoc._id);
+  return { execution: newExec.toObject(), score };
+}
+
 module.exports = {
   generateExecutionId,
   generateRunId,
@@ -1139,5 +1222,6 @@ module.exports = {
   executeSingleTestCase,
   executeBatch,
   recordManualResult,
+  toggleWarningIgnored,
   getProjectTestMatrix,
 };

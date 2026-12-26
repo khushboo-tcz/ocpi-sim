@@ -76,11 +76,29 @@ async function generateReportDraft({ projectDoc, user, remarks = "" }) {
   const high = [];
   const medium = [];
   const low = [];
+  const acceptedWarnings = [];
   const adviceSet = new Set();
 
   for (const r of detailedResults) {
     if (Array.isArray(r.findings?.advice)) {
       r.findings.advice.forEach((a) => a && adviceSet.add(a));
+    }
+    // Always include individually waived/ignored FAIL & WARN checks in reports — even when test case is PASS!
+    for (const v of r.validationResults || []) {
+      if ((v.status === "WARN" || v.status === "FAIL") && v.ignored) {
+        acceptedWarnings.push({
+          testCaseId: r.testCaseId,
+          module: r.module,
+          title: r.title,
+          testStatus: r.status,
+          originalStatus: v.status,
+          rule: v.rule,
+          message: v.message,
+          ignoredBy: v.ignoredBy || "Engineer",
+          ignoredAt: v.ignoredAt || null,
+          ignoredReason: v.ignoredReason || "",
+        });
+      }
     }
     if (r.status === "FAIL" || r.status === "WARNING") {
       const finding = {
@@ -151,6 +169,7 @@ async function generateReportDraft({ projectDoc, user, remarks = "" }) {
       high,
       medium,
       low,
+      acceptedWarnings,
       advice: [...adviceSet],
     },
     approvalHistory: [
@@ -416,6 +435,19 @@ function renderReportPdfBuffer(report) {
       }
     }
 
+    // Accepted / Ignored Warnings (documented even when test case is PASS)
+    if (report.technicalFindings?.acceptedWarnings?.length) {
+      sectionHeader("4b. Accepted / Waived Checks (Documented in Report)");
+      doc.fontSize(8.3).font("Helvetica").fillColor("#92400e");
+      for (const w of report.technicalFindings.acceptedWarnings) {
+        if (doc.y > doc.page.height - 70) doc.addPage();
+        doc.font("Helvetica-Bold").text(`[WAIVED ${w.originalStatus || "WARN"} · Test: ${w.testStatus}] ${w.testCaseId} — ${w.rule}`);
+        doc.font("Helvetica").fillColor("#334155").text(`Detail: ${w.message}`);
+        doc.text(`Accepted by: ${w.ignoredBy}${w.ignoredReason ? ` — Reason: "${w.ignoredReason}"` : ""}`);
+        doc.fillColor("#92400e").moveDown(0.3);
+      }
+    }
+
     // General Advice
     if (report.technicalFindings?.advice?.length) {
       sectionHeader("5. Improvement Advice & Best Practices");
@@ -567,6 +599,12 @@ async function renderReportExcelBuffer(report) {
   const s5 = wb.addWorksheet("Advice & Approvals");
   s5.columns = [{ header: "Type", key: "type", width: 18 }, { header: "Details", key: "details", width: 80 }];
   s5.getRow(1).eachCell((c) => Object.assign(c, headerStyle));
+  (report.technicalFindings?.acceptedWarnings || []).forEach((w) =>
+    s5.addRow({
+      type: `Waived ${w.originalStatus || "WARN"}`,
+      details: `${w.testCaseId} [${w.testStatus}] — ${w.rule}: ${w.message} (Accepted by: ${w.ignoredBy}${w.ignoredReason ? ` | Reason: ${w.ignoredReason}` : ""})`,
+    })
+  );
   (report.technicalFindings?.advice || []).forEach((a) => s5.addRow({ type: "Advice", details: a }));
   (report.approvalHistory || []).forEach((h) =>
     s5.addRow({
@@ -681,6 +719,17 @@ function renderReportMarkdown(report) {
     }
   }
   lines.push("");
+
+  if (report.technicalFindings?.acceptedWarnings?.length) {
+    lines.push("## 4b. Accepted / Waived Checks (Documented — Test Case Can Be PASS)");
+    lines.push("");
+    lines.push("| Test ID | Original | Test Status | Rule | Detail | Accepted By | Reason |");
+    lines.push("|---|---|---|---|---|---|---|");
+    for (const w of report.technicalFindings.acceptedWarnings) {
+      lines.push(`| \`${mdCell(w.testCaseId)}\` | \`${mdCell(w.originalStatus || "WARN")}\` | **${mdCell(w.testStatus)}** | ${mdCell(w.rule)} | ${mdCell(w.message)} | ${mdCell(w.ignoredBy)} | ${mdCell(w.ignoredReason || "-")} |`);
+    }
+    lines.push("");
+  }
 
   if (report.technicalFindings?.advice?.length) {
     lines.push("## 5. Improvement Advice & Best Practices");

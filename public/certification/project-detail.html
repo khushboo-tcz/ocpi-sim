@@ -415,15 +415,26 @@
       }, null, 2);
 
       openDetailModal(`${ex.testCaseId} · ${ex.status}`, `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-          <p style="margin:0">${CertAPI.badge(ex.status)} ${CertAPI.badge(ex.severity)} <span class="muted">Run #${ex.runNumber} · ${ex.durationMs ?? "—"}ms · ${CertAPI.fmtDate(ex.executedAt)}${schemaRef ? ` · Schema: <code class="mono">${CertAPI.esc(schemaRef)}</code>` : ""}</span></p>
-          ${ex.status === "WARNING" && CertAPI.hasPerm("tests:execute")
-            ? `<button type="button" class="btn btn-primary btn-sm" onclick="ignoreWarningAndPass('${ex.testCaseId}')">✓ Ignore Warning &amp; Mark PASS</button>`
-            : ""}
-        </div>
-        <h4>Validation Checks</h4>
-        <table><thead><tr><th>Rule</th><th>Status</th><th>Details</th></tr></thead><tbody>
-        ${(ex.validationResults || []).map(v => `<tr><td>${CertAPI.esc(v.rule)}</td><td>${CertAPI.badge(v.status)}</td><td>${CertAPI.esc(v.message)}</td></tr>`).join("")}
+        <p style="margin:0 0 10px">${CertAPI.badge(ex.status)} ${CertAPI.badge(ex.severity)} <span class="muted">Run #${ex.runNumber} · ${ex.durationMs ?? "—"}ms · ${CertAPI.fmtDate(ex.executedAt)}${schemaRef ? ` · Schema: <code class="mono">${CertAPI.esc(schemaRef)}</code>` : ""}</span></p>
+        <h4>Validation Checks <span class="muted" style="font-weight:400;font-size:11.5px">(Uncheck "Consider" on any FAIL/WARN to waive it — waived checks stay documented in reports)</span></h4>
+        <table><thead><tr><th style="width:90px">Consider</th><th>Rule</th><th>Status</th><th>Details</th></tr></thead><tbody>
+        ${(ex.validationResults || []).map((v, idx) => {
+          const isToggleable = v.status === "WARN" || v.status === "FAIL";
+          const canEdit = CertAPI.hasPerm("tests:execute");
+          const statusHtml = isToggleable && v.ignored
+            ? `<span class="badge b-neutral" title="Included in report as waived ${CertAPI.esc(v.status)}">${CertAPI.esc(v.status)} · WAIVED</span>`
+            : CertAPI.badge(v.status);
+          const noteHtml = isToggleable && v.ignored
+            ? `<div class="muted" style="font-size:11px;margin-top:3px">Waived by ${CertAPI.esc(v.ignoredBy || "Engineer")}${v.ignoredReason ? `: "${CertAPI.esc(v.ignoredReason)}"` : ""} (kept in report)</div>`
+            : "";
+          const checkHtml = isToggleable
+            ? `<label style="display:inline-flex;align-items:center;gap:6px;cursor:${canEdit ? "pointer" : "default"};font-size:11.5px;font-weight:600;color:var(--text)" title="Checked = counted toward result · Unchecked = waived & documented in report">
+                <input type="checkbox" ${!v.ignored ? "checked" : ""} ${!canEdit ? "disabled" : ""} onchange="toggleSingleWarning('${ex.executionId}', ${idx}, !this.checked, this)" style="width:15px;height:15px;cursor:inherit" />
+                <span>${!v.ignored ? "Yes" : "No"}</span>
+              </label>`
+            : `<span class="muted">—</span>`;
+          return `<tr><td style="white-space:nowrap">${checkHtml}</td><td>${CertAPI.esc(v.rule)}</td><td>${statusHtml}</td><td>${CertAPI.esc(v.message)}${noteHtml}</td></tr>`;
+        }).join("")}
         </tbody></table>
 
         <div class="side-by-side">
@@ -476,23 +487,35 @@
       }
     };
 
-    window.ignoreWarningAndPass = async (tcId) => {
-      const reason = prompt(`Ignore warning(s) on ${tcId} and mark as PASS?\n\nOptional reason / approval note:`, "Warning accepted as non-blocking; core OCPI 2.2.1 checks passed.");
-      if (reason === null) return;
+    window.toggleSingleWarning = async (executionId, ruleIdx, ignore, checkboxEl = null) => {
+      const m = currentData.matrix.find(x => x.latestExecution?.executionId === executionId);
+      const v = m?.latestExecution?.validationResults?.[ruleIdx];
+      if (!v) return;
+      let reason = "";
+      if (ignore) {
+        const input = prompt(
+          `Exclude ${v.status} check "${v.rule}" from consideration?\n\nIt will STILL be documented in PDF/Excel/Markdown reports. The test case becomes PASS only when all FAIL/WARN checks are waived.\n\nReason / note:`,
+          "Accepted / waived for this assessment"
+        );
+        if (input === null) {
+          if (checkboxEl) checkboxEl.checked = true;
+          return;
+        }
+        reason = input;
+      }
       try {
-        await CertAPI.request(`/projects/${projectId}/executions/manual`, {
-          method: "POST",
-          body: JSON.stringify({
-            testCaseId: tcId,
-            status: "PASS",
-            actualSummary: `PASS (Warning accepted/ignored)`,
-            remarks: reason || "Warning ignored and confirmed as PASS.",
-          }),
+        const res = await CertAPI.request(`/projects/${projectId}/executions/${encodeURIComponent(executionId)}/warnings`, {
+          method: "PATCH",
+          body: JSON.stringify({ rule: v.rule, ignored: ignore, reason }),
         });
-        document.getElementById("detailModal").classList.remove("open");
-        CertAPI.toast(`${tcId} confirmed as PASS (evidence preserved).`, "success");
+        CertAPI.toast(
+          `${res.execution.testCaseId}: ${v.status} check ${ignore ? "waived" : "restored"} → ${res.execution.status}`,
+          res.execution.status === "PASS" ? "success" : "info"
+        );
         await loadProject();
+        window.inspectExec(res.execution.executionId);
       } catch (err) {
+        if (checkboxEl) checkboxEl.checked = ignore;
         CertAPI.toast(err.message, "error");
       }
     };

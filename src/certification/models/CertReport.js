@@ -66,6 +66,7 @@ const certReportSchema = new mongoose.Schema(
       high: { type: [mongoose.Schema.Types.Mixed], default: [] },
       medium: { type: [mongoose.Schema.Types.Mixed], default: [] },
       low: { type: [mongoose.Schema.Types.Mixed], default: [] },
+      acceptedWarnings: { type: [mongoose.Schema.Types.Mixed], default: [] },
       advice: { type: [String], default: [] },
     },
     approvalHistory: [

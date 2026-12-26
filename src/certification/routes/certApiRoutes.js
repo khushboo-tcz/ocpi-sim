@@ -39,6 +39,7 @@ const {
   executeSingleTestCase,
   executeBatch,
   recordManualResult,
+  toggleWarningIgnored,
   getProjectTestMatrix,
 } = require("../services/certExecutionService");
 const { listProjectIssues, updateIssueLifecycle } = require("../services/certIssueService");
@@ -535,6 +536,38 @@ router.post("/projects/:id/execute", requireCertPermission("tests:execute"), asy
     return res.json({ success: true, ...out });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.patch("/projects/:id/executions/:executionId/warnings", requireCertPermission("tests:execute"), async (req, res) => {
+  try {
+    const doc = await getProjectDocForUser(req.params.id, req.certUser);
+    if (!doc) return res.status(404).json({ success: false, error: "Project not found or access denied." });
+    const { rule, ignored, reason } = req.body || {};
+    if (!rule) return res.status(400).json({ success: false, error: "Warning rule name is required." });
+
+    const out = await toggleWarningIgnored({
+      projectDoc: doc,
+      executionId: req.params.executionId,
+      rule,
+      ignored: ignored !== false,
+      reason: reason || "",
+      user: req.certUser,
+    });
+    await recordCertAudit({
+      user: req.certUser,
+      projectId: doc._id,
+      category: "EXECUTION",
+      action: ignored !== false ? "ACCEPT_WARNING" : "RESTORE_WARNING",
+      summary: `${ignored !== false ? "Accepted/ignored" : "Restored"} warning "${rule}" on ${out.execution.testCaseId} → ${out.execution.status}`,
+      targetType: "CertExecution",
+      targetId: out.execution.executionId,
+      metadata: { rule, ignored: ignored !== false, reason: reason || "" },
+      req,
+    });
+    return res.json({ success: true, ...out });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
   }
 });
 
