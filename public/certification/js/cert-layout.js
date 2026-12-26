@@ -35,7 +35,7 @@ window.initCertLayout = async function ({ active = "dashboard", title = "Certifi
         ${visible
           .map(
             (i) =>
-              `<a href="${i.href}" class="${active === i.key ? "active" : ""}"><span>${i.icon}</span><span>${i.label}</span></a>`
+              `<a href="${i.href}" title="${i.label}" class="${active === i.key ? "active" : ""}"><span class="nav-icon">${i.icon}</span><span class="nav-text">${i.label}</span></a>`
           )
           .join("")}
       `;
@@ -55,10 +55,11 @@ window.initCertLayout = async function ({ active = "dashboard", title = "Certifi
   sidebar.innerHTML = `
     <div class="cert-brand">
       <img src="/assets/chargezone-icon.png" alt="ChargeZone" style="width:36px;height:36px;object-fit:contain;flex-shrink:0;" />
-      <div>
+      <div class="cert-brand-text">
         <h2>ChargeRoam CertLab</h2>
         <span>OCPI 2.2.1 Compliance Lab</span>
       </div>
+      <button type="button" class="cert-collapse-btn" id="certSidebarToggle" title="Collapse sidebar" aria-label="Collapse sidebar">‹</button>
     </div>
     <nav class="cert-nav">${navHtml}</nav>
     <div class="cert-sidebar-footer">
@@ -66,13 +67,32 @@ window.initCertLayout = async function ({ active = "dashboard", title = "Certifi
         <strong>${window.CertAPI.esc(me.user.displayName || me.user.username)}</strong>
         <small>${window.CertAPI.esc(me.user.role.replace(/_/g, " "))}</small>
       </div>
-      <a href="/welcome" class="cert-back-link">← Back to Front Page</a>
+      <a href="/welcome" class="cert-back-link" title="Back to Front Page"><span>←</span><span class="nav-text"> Back to Front Page</span></a>
     </div>
   `;
 
   const shell = document.getElementById("certShell");
   if (shell) {
     shell.prepend(sidebar);
+    const savedCollapsed = (() => {
+      try { return localStorage.getItem("cert_sidebar_collapsed") === "1"; } catch { return false; }
+    })();
+    if (savedCollapsed) shell.classList.add("sidebar-collapsed");
+    const toggleBtn = document.getElementById("certSidebarToggle");
+    const syncToggleTitle = () => {
+      const isCol = shell.classList.contains("sidebar-collapsed");
+      if (toggleBtn) {
+        toggleBtn.title = isCol ? "Expand sidebar" : "Collapse sidebar";
+        toggleBtn.setAttribute("aria-label", toggleBtn.title);
+      }
+    };
+    syncToggleTitle();
+    toggleBtn?.addEventListener("click", () => {
+      const next = !shell.classList.contains("sidebar-collapsed");
+      shell.classList.toggle("sidebar-collapsed", next);
+      try { localStorage.setItem("cert_sidebar_collapsed", next ? "1" : "0"); } catch {}
+      syncToggleTitle();
+    });
   }
 
   const topbarTitle = document.getElementById("certPageTitle");
