@@ -105,6 +105,52 @@ function inferBreakingFlag(testCaseId, priority, category) {
   return category === "Schema" && priority === "P0";
 }
 
+/**
+ * Classify each test case into the 3-tier Certification Level model:
+ * - LEVEL_1: Pure OCPI 2.2.1 mandatory standard fields, endpoints & core flows
+ * - LEVEL_2: Customer-specific x-cih extensions (added via catalogue or config)
+ * - LEVEL_3: Optional fields, extended modules & P2 / Edge Case integrations
+ */
+const LEVEL_3_IDS = new Set([
+  // Optional location & tariff fields
+  "LOC-CPO-011",
+  "TAR-CPO-004",
+  "TAR-EMSP-002",
+  // Optional CDR features (VAT snapshots, Credit CDR, Eichrecht signed_data)
+  "CDR-EMSP-003",
+  "CDR-EMSP-004",
+  "CDR-EMSP-005",
+  // Optional session charging preferences
+  "SES-CPO-004",
+  "SES-CPO-005",
+  // Optional commands (Reservations & Unlock Connector)
+  "CMD-CPO-003",
+  "CMD-CPO-004",
+  "CMD-CPO-005",
+  "CMD-CPO-010",
+  "CMD-CPO-011",
+  // Extended E2E flows covering optional features
+  "E2E-004",
+  "E2E-005",
+  "E2E-006",
+  "E2E-008",
+]);
+
+function inferCertificationLevel(testCaseId, moduleName, priority, category) {
+  const id = String(testCaseId || "").toUpperCase();
+  const mod = String(moduleName || "").toLowerCase();
+  if (
+    LEVEL_3_IDS.has(id) ||
+    mod === "charging profiles" ||
+    mod === "hub client info" ||
+    priority === "P2" ||
+    category === "Edge Case"
+  ) {
+    return { certificationLevel: "LEVEL_3", isOptionalFeature: true, extensionTag: "" };
+  }
+  return { certificationLevel: "LEVEL_1", isOptionalFeature: false, extensionTag: "" };
+}
+
 function inferDependencies(testCaseId) {
   if (testCaseId === "VER-ALL-002" || testCaseId === "VER-ALL-003" || testCaseId === "VER-ALL-004" || testCaseId === "VER-ALL-007") {
     return ["VER-ALL-001"];
@@ -265,6 +311,7 @@ async function parseWorkbookToTestCases(xlsxPath = DEFAULT_XLSX_PATH, definition
         priority,
         severity,
         isBreakingIfFailed,
+        ...inferCertificationLevel(testCaseId, moduleName, priority, category),
         executionType,
         title,
         objective: `Verify ${title} for OCPI 2.2.1 ${moduleName} (${roleRaw} / ${interfaceType}).`,
@@ -338,6 +385,7 @@ async function parseWorkbookToTestCases(xlsxPath = DEFAULT_XLSX_PATH, definition
         priority,
         severity: priorityToSeverity(priority),
         isBreakingIfFailed: priority === "P0",
+        ...inferCertificationLevel(testCaseId, "E2E Business Flows", priority, "E2E Flow"),
         executionType: "SEMI_AUTOMATED",
         title,
         objective: `Validate end-to-end OCPI 2.2.1 business flow: ${title}.`,
@@ -416,19 +464,25 @@ async function seedCatalogueFromJson(jsonPath = DEFAULT_JSON_PATH) {
   const res = await CertTestCase.bulkWrite(ops, { ordered: false });
   const inserted = res.upsertedCount || 0;
 
-  // Keep schemaRef in sync on previously seeded records (fixes stale mappings without touching custom edits)
-  const schemaSyncOps = cases.map((tc) => ({
+  // Keep schemaRef & certificationLevel in sync on previously seeded records (without overwriting custom LEVEL_2/x-cih rules)
+  const syncOps = cases.map((tc) => ({
     updateOne: {
       filter: {
         ocpiVersion: tc.ocpiVersion,
         testCaseId: tc.testCaseId,
         definitionVersion: tc.definitionVersion,
       },
-      update: { $set: { schemaRef: tc.schemaRef } },
+      update: {
+        $set: {
+          schemaRef: tc.schemaRef,
+          certificationLevel: tc.certificationLevel,
+          isOptionalFeature: tc.isOptionalFeature,
+        },
+      },
     },
   }));
-  if (schemaSyncOps.length) {
-    await CertTestCase.bulkWrite(schemaSyncOps, { ordered: false });
+  if (syncOps.length) {
+    await CertTestCase.bulkWrite(syncOps, { ordered: false });
   }
 
   if (inserted > 0) {
@@ -443,6 +497,7 @@ async function listCatalogue(filters = {}) {
   if (filters.module) query.module = filters.module;
   if (filters.itemType) query.itemType = filters.itemType;
   if (filters.priority) query.priority = filters.priority;
+  if (filters.certificationLevel) query.certificationLevel = String(filters.certificationLevel).toUpperCase();
   if (filters.executionType) query.executionType = filters.executionType;
   if (filters.isActive !== undefined) query.isActive = filters.isActive === "true" || filters.isActive === true;
   if (filters.role && filters.role !== "ALL") {

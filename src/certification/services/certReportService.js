@@ -122,6 +122,8 @@ async function generateReportDraft({ projectDoc, user, remarks = "" }) {
     assessmentStartDate: projectDoc.dates?.startDate || projectDoc.createdAt,
     generatedAt: new Date().toISOString(),
     overallDecision: score.recommendedDecision,
+    targetLevel: projectDoc.targetCertificationLevel || "LEVEL_1",
+    achievedLevel: score.achievedLevel || "NONE",
     compliancePct: score.overall.compliancePct,
     executionCoveragePct: score.overall.executionCoveragePct,
   };
@@ -136,6 +138,9 @@ async function generateReportDraft({ projectDoc, user, remarks = "" }) {
     status: "DRAFT",
     decision: score.recommendedDecision,
     decisionReasons: score.decisionReasons,
+    targetLevel: projectDoc.targetCertificationLevel || "LEVEL_1",
+    achievedLevel: score.achievedLevel || "NONE",
+    levelBreakdown: score.levels || [],
     issuerName: settings?.issuerName || "ChargeRoam CertLab",
     executiveSummary,
     scoringSnapshot: score,
@@ -240,7 +245,7 @@ function renderReportPdfBuffer(report) {
     doc.y = 114;
     doc.roundedRect(45, doc.y, doc.page.width - 90, 52, 6).fillAndStroke("#f8fafc", dColor);
     doc.fillColor(dColor).fontSize(15).font("Helvetica-Bold").text(`DECISION: ${String(report.decision || "").replace(/_/g, " ")}`, 60, doc.y + 10);
-    doc.fillColor("#334155").fontSize(10).font("Helvetica").text(`Compliance Score: ${ov.compliancePct ?? 0}%   |   Execution Coverage: ${ov.executionCoveragePct ?? 0}%   |   Breaking (CRITICAL): ${ov.criticalIssues ?? 0}`, 60, doc.y + 4);
+    doc.fillColor("#334155").fontSize(9.5).font("Helvetica").text(`Compliance Score: ${ov.compliancePct ?? 0}%   |   Achieved Level: ${String(report.achievedLevel || "NONE").replace(/_/g, " ")} (Target: ${String(report.targetLevel || "LEVEL_1").replace(/_/g, " ")})   |   Breaking: ${ov.criticalIssues ?? 0}`, 60, doc.y + 4);
     doc.y += 28;
 
     // Section 1: Executive Summary
@@ -475,6 +480,8 @@ async function renderReportExcelBuffer(report) {
     ["Version", `v${report.versionNumber}`],
     ["Approval Status", report.status],
     ["Certification Decision", report.decision],
+    ["Target Certification Level", report.targetLevel || "LEVEL_1"],
+    ["Achieved Certification Level", report.achievedLevel || "NONE"],
     ["Company Name", ex.companyName],
     ["Assessment ID", ex.assessmentId],
     ["Assessment Name", ex.assessmentName],
@@ -590,8 +597,20 @@ function renderReportMarkdown(report) {
   lines.push(`> **Certificate Number:** \`${report.certificateNumber || report.reportId}\`  `);
   lines.push(`> **Report ID:** \`${report.reportId}\` (v${report.versionNumber})  `);
   lines.push(`> **Approval Status:** \`${report.status}\`  `);
-  lines.push(`> **Certification Decision:** **${String(report.decision || "").replace(/_/g, " ")}**`);
+  lines.push(`> **Certification Decision:** **${String(report.decision || "").replace(/_/g, " ")}**  `);
+  lines.push(`> **Target Level:** \`${report.targetLevel || "LEVEL_1"}\` · **Achieved Level:** **\`${report.achievedLevel || "NONE"}\`**`);
   lines.push("");
+
+  if (Array.isArray(report.levelBreakdown) && report.levelBreakdown.length) {
+    lines.push("### Certification Level Readiness");
+    lines.push("");
+    lines.push("| Level | Applicable | Executed | Pass | Fail | Critical | Score % | Status |");
+    lines.push("|---|---:|---:|---:|---:|---:|---:|---|");
+    for (const lv of report.levelBreakdown) {
+      lines.push(`| ${mdCell(lv.label)} | ${lv.applicable} | ${lv.executed} | ${lv.pass} | ${lv.fail} | ${lv.criticalIssues} | ${lv.compliancePct}% | **${lv.status}** |`);
+    }
+    lines.push("");
+  }
 
   lines.push("## 1. Executive Summary");
   lines.push("");

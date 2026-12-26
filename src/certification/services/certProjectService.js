@@ -211,6 +211,9 @@ async function createProject(payload = {}, user) {
       allowDestructiveWrites: Boolean(oc.allowDestructiveWrites),
     },
     catalogueVersion: payload.catalogueVersion || "1.0.0",
+    targetCertificationLevel: ["LEVEL_1", "LEVEL_2", "LEVEL_3"].includes(payload.targetCertificationLevel)
+      ? payload.targetCertificationLevel
+      : "LEVEL_1",
     assignedEngineerIds: assigned,
     status: "DRAFT",
     dates: {
@@ -275,6 +278,9 @@ async function updateProject(doc, payload = {}, user) {
     doc.assignedEngineerIds = payload.assignedEngineerIds.map(String);
   }
   if (payload.status) doc.status = payload.status;
+  if (["LEVEL_1", "LEVEL_2", "LEVEL_3"].includes(payload.targetCertificationLevel)) {
+    doc.targetCertificationLevel = payload.targetCertificationLevel;
+  }
   if (payload.remarks !== undefined) doc.remarks = String(payload.remarks).trim();
   if (payload.dates) {
     if (payload.dates.startDate) doc.dates.startDate = new Date(payload.dates.startDate);

@@ -24,6 +24,7 @@
             <input id="search" placeholder="Search ID, title, endpoint..." style="min-width:240px" />
             <select id="modFilter"><option value="">All Modules</option></select>
             <select id="roleFilter"><option value="">All Roles</option><option value="CPO">CPO</option><option value="EMSP">eMSP</option><option value="HUB">HUB</option></select>
+            <select id="levelFilter"><option value="">All Levels</option><option value="LEVEL_1">Level 1 (Mandatory)</option><option value="LEVEL_2">Level 2 (x-cih)</option><option value="LEVEL_3">Level 3 (Optional)</option></select>
             <select id="prioFilter"><option value="">All Priorities</option><option value="P0">P0 (Critical)</option><option value="P1">P1 (High)</option><option value="P2">P2 (Medium)</option></select>
             <button class="btn btn-primary" id="filterBtn">Apply</button>
             <span class="muted" id="countLabel" style="margin-left:auto"></span>
@@ -45,6 +46,7 @@
         if (document.getElementById("search").value.trim()) q.set("search", document.getElementById("search").value.trim());
         if (document.getElementById("modFilter").value) q.set("module", document.getElementById("modFilter").value);
         if (document.getElementById("roleFilter").value) q.set("role", document.getElementById("roleFilter").value);
+        if (document.getElementById("levelFilter").value) q.set("certificationLevel", document.getElementById("levelFilter").value);
         if (document.getElementById("prioFilter").value) q.set("priority", document.getElementById("prioFilter").value);
         const data = await CertAPI.request(`/catalogue?${q.toString()}`);
         if (firstLoad) {
@@ -53,10 +55,11 @@
           firstLoad = false;
         }
         document.getElementById("countLabel").textContent = `${data.total} test case(s) · ${data.schemas221} schemas loaded`;
-        document.getElementById("catTable").innerHTML = `<table><thead><tr><th>Test ID</th><th>Module</th><th>Role</th><th>Category</th><th>Prio</th><th>Type</th><th>Title &amp; Endpoint</th><th>Expected</th></tr></thead><tbody>` +
+        document.getElementById("catTable").innerHTML = `<table><thead><tr><th>Test ID</th><th>Level</th><th>Module</th><th>Role</th><th>Category</th><th>Prio</th><th>Type</th><th>Title &amp; Endpoint</th><th>Expected</th></tr></thead><tbody>` +
           data.items.map(t => `
             <tr>
               <td class="mono"><strong>${CertAPI.esc(t.testCaseId)}</strong><div class="muted" style="font-size:10px">v${CertAPI.esc(t.definitionVersion)}</div></td>
+              <td><span class="badge ${t.certificationLevel === "LEVEL_3" ? "b-info" : t.certificationLevel === "LEVEL_2" ? "b-warn" : "b-neutral"}">${CertAPI.esc((t.certificationLevel || "LEVEL_1").replace("_", " "))}</span>${t.extensionTag ? `<div class="muted" style="font-size:10px">${CertAPI.esc(t.extensionTag)}</div>` : ""}</td>
               <td>${CertAPI.esc(t.module)}</td>
               <td>${t.applicableRoles.map(r => CertAPI.badge(r)).join(" ")}</td>
               <td><span class="badge b-neutral">${CertAPI.esc(t.category)}</span></td>

@@ -19,6 +19,43 @@ const DEFAULT_CONFIGS = [
     description: "OCPI protocol versions available for certification assessments.",
   },
   {
+    key: "certification_levels",
+    value: {
+      LEVEL_1: {
+        label: "Level 1 · Pure OCPI 2.2.1 Mandatory",
+        description:
+          "All mandatory OCPI 2.2.1 standard fields, endpoints, authentication, headers, and core business flows.",
+        minCompliancePct: 95,
+        maxCritical: 0,
+        maxHigh: 0,
+        requireAllExecuted: true,
+      },
+      LEVEL_2: {
+        label: "Level 2 · x-cih Custom Solutions",
+        description:
+          "Includes Level 1 plus customer-specific x-cih extensions/custom rules. Add LEVEL_2 test cases tagged with extensionTag \"x-cih\" in /certification/catalogue.",
+        extensionTag: "x-cih",
+        minCompliancePct: 95,
+        maxCritical: 0,
+        maxHigh: 0,
+        requireAllExecuted: true,
+        customRulesNote:
+          "Configure exact x-cih custom headers, fields, or API checks as LEVEL_2 test cases in Test Case Catalogue.",
+      },
+      LEVEL_3: {
+        label: "Level 3 · Full Optional Field Integration",
+        description:
+          "Includes Level 1 & Level 2 plus optional OCPI 2.2.1 fields and extended features (Charging Profiles, Hub Client Info, Credit CDRs, Eichrecht signed_data, Reservations, Unlock Connector, VAT/min-max pricing, and P2 edge cases).",
+        minCompliancePct: 90,
+        maxCritical: 0,
+        maxHigh: 2,
+        requireAllExecuted: true,
+      },
+    },
+    description:
+      "3-tier certification definitions: Level 1 (Mandatory OCPI 2.2.1), Level 2 (x-cih custom solutions), Level 3 (Optional field integration).",
+  },
+  {
     key: "platform_settings",
     value: {
       issuerName: "ChargeRoam CertLab",

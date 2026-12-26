@@ -45,6 +45,17 @@ const certReportSchema = new mongoose.Schema(
       index: true,
     },
     decisionReasons: { type: [String], default: [] },
+    targetLevel: {
+      type: String,
+      enum: ["LEVEL_1", "LEVEL_2", "LEVEL_3"],
+      default: "LEVEL_1",
+    },
+    achievedLevel: {
+      type: String,
+      enum: ["NONE", "LEVEL_1", "LEVEL_2", "LEVEL_3"],
+      default: "NONE",
+    },
+    levelBreakdown: { type: [mongoose.Schema.Types.Mixed], default: [] },
     issuerName: { type: String, default: "ChargeRoam CertLab" },
     executiveSummary: { type: mongoose.Schema.Types.Mixed, default: {} },
     scoringSnapshot: { type: mongoose.Schema.Types.Mixed, default: {} },

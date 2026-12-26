@@ -786,6 +786,7 @@ async function recomputeProjectScore(projectId) {
     return {
       testCaseId: tc.testCaseId,
       module: tc.module,
+      certificationLevel: tc.certificationLevel || "LEVEL_1",
       status: ex ? ex.status : "NOT_EXECUTED",
       severity: ex ? ex.severity : tc.severity,
     };
@@ -806,6 +807,7 @@ async function recomputeProjectScore(projectId) {
     notExecuted: score.overall.notExecuted,
     criticalIssues: score.overall.criticalIssues,
     recommendedDecision: score.recommendedDecision,
+    achievedLevel: score.achievedLevel || "NONE",
     updatedAt: new Date(),
   };
   await project.save();
@@ -1100,6 +1102,7 @@ async function getProjectTestMatrix(projectDoc) {
   const score = calculateComplianceScore(
     matrix.map((m) => ({
       module: m.testCase.module,
+      certificationLevel: m.testCase.certificationLevel || "LEVEL_1",
       status: m.status,
       severity: m.severity,
     })),

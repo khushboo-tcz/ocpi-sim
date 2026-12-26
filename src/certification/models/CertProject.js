@@ -110,6 +110,12 @@ const certProjectSchema = new mongoose.Schema(
       type: String,
       default: "1.0.0",
     },
+    targetCertificationLevel: {
+      type: String,
+      enum: ["LEVEL_1", "LEVEL_2", "LEVEL_3"],
+      default: "LEVEL_1",
+      index: true,
+    },
     assignedEngineerIds: {
       type: [String],
       default: [],
@@ -146,6 +152,11 @@ const certProjectSchema = new mongoose.Schema(
       notExecuted: { type: Number, default: 0 },
       criticalIssues: { type: Number, default: 0 },
       recommendedDecision: { type: String, default: "ASSESSMENT_INCOMPLETE" },
+      achievedLevel: {
+        type: String,
+        enum: ["NONE", "LEVEL_1", "LEVEL_2", "LEVEL_3"],
+        default: "NONE",
+      },
       updatedAt: { type: Date, default: null },
     },
     createdBy: { type: String, default: "SUPER_ADMIN" },

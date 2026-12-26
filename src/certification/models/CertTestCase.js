@@ -63,6 +63,21 @@ const certTestCaseSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    certificationLevel: {
+      type: String,
+      enum: ["LEVEL_1", "LEVEL_2", "LEVEL_3"],
+      default: "LEVEL_1",
+      index: true,
+    },
+    extensionTag: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    isOptionalFeature: {
+      type: Boolean,
+      default: false,
+    },
     executionType: {
       type: String,
       enum: ["AUTOMATED", "SEMI_AUTOMATED", "MANUAL"],

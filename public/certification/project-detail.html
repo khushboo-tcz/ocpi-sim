@@ -108,9 +108,21 @@
       document.getElementById("tab-overview").innerHTML = `
         <div class="stats-grid">
           <div class="stat-card"><div class="stat-label">Compliance Score</div><div class="stat-value" style="color:var(--accent)">${ov.compliancePct}%</div><div class="stat-sub">Coverage: ${ov.executionCoveragePct}% (${ov.executed}/${ov.applicable})</div></div>
-          <div class="stat-card"><div class="stat-label">Decision</div><div style="margin-top:8px">${CertAPI.badge(data.score.recommendedDecision)}</div><div class="stat-sub">${CertAPI.esc(data.score.decisionReasons[0] || "")}</div></div>
+          <div class="stat-card"><div class="stat-label">Decision &amp; Level</div><div style="margin-top:8px;display:flex;gap:5px;flex-wrap:wrap">${CertAPI.badge(data.score.recommendedDecision)} <span class="badge b-info">${CertAPI.esc((data.score.achievedLevel || "NONE").replace(/_/g, " "))}</span></div><div class="stat-sub">Target: ${CertAPI.esc((p.targetCertificationLevel || "LEVEL_1").replace(/_/g, " "))} · ${CertAPI.esc(data.score.decisionReasons[0] || "")}</div></div>
           <div class="stat-card"><div class="stat-label">Pass / Fail / Warn</div><div class="stat-value">${ov.pass} / <span style="color:var(--fail)">${ov.fail}</span> / <span style="color:var(--warn)">${ov.warning}</span></div><div class="stat-sub">Blocked: ${ov.blocked} · N/A: ${ov.notApplicable}</div></div>
           <div class="stat-card"><div class="stat-label">Breaking Issues</div><div class="stat-value" style="color:${ov.criticalIssues ? "var(--fail)" : "var(--pass)"}">${ov.criticalIssues}</div><div class="stat-sub">High: ${ov.highIssues} · Medium: ${ov.mediumIssues}</div></div>
+        </div>
+        <div class="grid-3" style="margin-bottom:16px">
+          ${(data.score.levels || []).map(lv => `
+            <div class="stat-card" style="border-left:4px solid ${lv.achieved ? "var(--pass)" : lv.status === "PENDING_RULES" ? "var(--info)" : lv.status === "FAIL" ? "var(--fail)" : "var(--border)"}">
+              <div class="stat-label">${CertAPI.esc(lv.label)}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+                <strong style="font-size:20px">${lv.compliancePct}%</strong>
+                <span class="badge ${lv.achieved ? "b-pass" : lv.status === "FAIL" ? "b-fail" : lv.status === "PENDING_RULES" ? "b-info" : "b-neutral"}">${CertAPI.esc(lv.status.replace(/_/g, " "))}</span>
+              </div>
+              <div class="stat-sub">${lv.pass} pass · ${lv.fail} fail · ${lv.applicable} app.</div>
+              <div class="muted" style="font-size:11px;margin-top:4px">${CertAPI.esc(lv.note || "")}</div>
+            </div>`).join("")}
         </div>
         <div class="card">
           <div class="card-header"><h3 class="card-title">Module-wise Compliance Breakdown</h3><span class="muted" style="font-size:11.5px">${CertAPI.esc(data.score.methodology.formula)}</span></div>
@@ -207,6 +219,7 @@
         <div class="card">
           <div class="toolbar">
             <select id="tcModFilter"><option value="">All Modules</option>${modules.map(m => `<option>${CertAPI.esc(m)}</option>`).join("")}</select>
+            <select id="tcLevelFilter"><option value="">All Levels</option><option value="LEVEL_1">Level 1 (Mandatory)</option><option value="LEVEL_2">Level 2 (x-cih)</option><option value="LEVEL_3">Level 3 (Optional)</option></select>
             <select id="tcStatusFilter"><option value="">All Statuses</option><option>PASS</option><option>FAIL</option><option>WARNING</option><option>BLOCKED</option><option>NOT_APPLICABLE</option><option>NOT_EXECUTED</option></select>
           </div>
           <div class="table-wrap" id="tcTableWrap"></div>
@@ -214,12 +227,14 @@
       `;
       function renderTcTable() {
         const mf = document.getElementById("tcModFilter").value;
+        const lf = document.getElementById("tcLevelFilter").value;
         const sf = document.getElementById("tcStatusFilter").value;
-        const rows = data.matrix.filter(m => (!mf || m.testCase.module === mf) && (!sf || m.status === sf));
-        document.getElementById("tcTableWrap").innerHTML = `<table><thead><tr><th>Test ID</th><th>Module</th><th>Title</th><th>Type</th><th>Prio</th><th>Status</th><th>Attempts</th><th>Actions</th></tr></thead><tbody>` +
+        const rows = data.matrix.filter(m => (!mf || m.testCase.module === mf) && (!lf || (m.testCase.certificationLevel || "LEVEL_1") === lf) && (!sf || m.status === sf));
+        document.getElementById("tcTableWrap").innerHTML = `<table><thead><tr><th>Test ID</th><th>Level</th><th>Module</th><th>Title</th><th>Type</th><th>Prio</th><th>Status</th><th>Attempts</th><th>Actions</th></tr></thead><tbody>` +
           rows.map(m => `
             <tr>
               <td class="mono"><strong>${CertAPI.esc(m.testCase.testCaseId)}</strong></td>
+              <td><span class="badge ${m.testCase.certificationLevel === "LEVEL_3" ? "b-info" : m.testCase.certificationLevel === "LEVEL_2" ? "b-warn" : "b-neutral"}">${CertAPI.esc((m.testCase.certificationLevel || "LEVEL_1").replace("_", " "))}</span></td>
               <td>${CertAPI.esc(m.testCase.module)}</td>
               <td>${CertAPI.esc(m.testCase.title)}</td>
               <td><span class="badge b-neutral">${CertAPI.esc(m.testCase.executionType)}</span></td>
@@ -233,6 +248,7 @@
             </tr>`).join("") + `</tbody></table>`;
       }
       document.getElementById("tcModFilter").onchange = renderTcTable;
+      document.getElementById("tcLevelFilter").onchange = renderTcTable;
       document.getElementById("tcStatusFilter").onchange = renderTcTable;
       renderTcTable();
 
