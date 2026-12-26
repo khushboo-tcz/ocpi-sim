@@ -667,3 +667,157 @@ pre.json-box {
 .muted { color: var(--muted); }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .empty { text-align: center; padding: 32px 16px; color: var(--muted); }
+
+/* Milestone-Based Module Test Cases UI */
+.ms-summary-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ms-summary-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ms-overall-bar,
+.ms-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--neutral-bg);
+  width: 100%;
+}
+.ms-overall-bar { height: 10px; }
+.ms-seg-pass { background: var(--pass); }
+.ms-seg-fail { background: var(--fail); }
+.ms-seg-warn { background: var(--warn); }
+.ms-seg-na { background: var(--muted); opacity: 0.45; }
+.ms-seg-blocked { background: var(--blocked); }
+
+.ms-view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-alt);
+}
+.ms-view-toggle button {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.ms-view-toggle button.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.ms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.ms-card {
+  text-align: left;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+  color: var(--text);
+}
+.ms-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.ms-card.active {
+  border: 2px solid var(--accent);
+  background: var(--accent-soft);
+  padding: 10px 11px;
+}
+.ms-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.ms-step {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.ms-card.active .ms-step {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.ms-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-card-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.ms-card-stats .s-pass { color: var(--pass); font-weight: 700; }
+.ms-card-stats .s-fail { color: var(--fail); font-weight: 700; }
+.ms-card-stats .s-warn { color: var(--warn); font-weight: 700; }
+
+.ms-workspace {
+  border-left: 4px solid var(--accent);
+}
+.ms-ws-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.ms-ws-title {
+  margin: 2px 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+.ms-nav-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ms-tc-title {
+  font-weight: 600;
+  color: var(--text);
+  font-size: 12.5px;
+}
+.ms-tc-meta {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}

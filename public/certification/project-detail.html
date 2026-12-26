@@ -62,6 +62,9 @@
   <script>
     const projectId = location.pathname.split("/").filter(Boolean).pop();
     let currentData = null;
+    let selectedMilestone = null;
+    let tcViewMode = "MILESTONE"; // "MILESTONE" | "ALL"
+    let tcFilters = { search: "", level: "", verify: "", status: "" };
 
     // Tab switching
     document.querySelectorAll(".tab-btn").forEach(btn => {
@@ -442,6 +445,21 @@
           </tbody></table></div>
         </div>` : ""}
 
+        ${Array.isArray(em?.subEndpoints) && em.subEndpoints.length ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">OCPI 2.2.1 Sub-Endpoints Breakdown (${em.subEndpoints.length})</h3>
+              <div class="muted" style="font-size:11.5px">All path-level endpoints for role <strong>${CertAPI.esc(em.role || p.ocpiConfig.role)}</strong> — including <strong>all locations, single location, single EVSE &amp; single connector</strong> (live-probed safely from your first returned location).</div>
+            </div>
+            <select id="emSubFilter" style="width:auto;padding:4px 8px;font-size:12px">
+              <option value="">All Modules</option>
+              ${[...new Set(em.subEndpoints.map(s => s.module))].map(m => `<option value="${CertAPI.esc(m)}">${CertAPI.esc(m)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="table-wrap" id="emSubTableWrap"></div>
+        </div>` : ""}
+
         ${emChecklist.length ? `
         <div class="card" style="border-left:4px solid ${em.summary?.checklistFail ? "var(--fail)" : "var(--pass)"}">
           <div class="card-header">
@@ -467,6 +485,43 @@
           <div class="table-wrap" id="emChkTableWrap"></div>
         </div>` : (em ? `<div class="card"><div class="empty">Re-click <strong>Check Endpoint Matrix</strong> to generate the separate HTTP 200 body &amp; endpoint checklist cases.</div></div>` : "")}
       `;
+
+      // Render Sub-Endpoints Breakdown table
+      const emSubs = Array.isArray(em?.subEndpoints) ? em.subEndpoints : [];
+      if (emSubs.length) {
+        const renderEmSubs = () => {
+          const mf = document.getElementById("emSubFilter")?.value || "";
+          const rows = emSubs.filter(s => !mf || s.module === mf);
+          const wrap = document.getElementById("emSubTableWrap");
+          if (!wrap) return;
+          wrap.innerHTML = `<table><thead><tr><th>Module</th><th>Method</th><th>OCPI 2.2.1 Path</th><th>Description</th><th>Req</th><th>Status</th><th>Details</th></tr></thead><tbody>` +
+            rows.map(s => {
+              const st = s.status;
+              let cls = "b-neutral";
+              let txt = st;
+              if (st === "EXISTS" || st === "EXISTS_NOT_FOUND_OK") { cls = "b-pass"; txt = `✓ ${s.httpStatus} · ${s.ocpiStatus ?? "OK"}`; }
+              else if (st === "EXISTS_ALLOW_HEADER") { cls = "b-pass"; txt = "✓ Allow hdr"; }
+              else if (st === "HTTP_200_OCPI_ERROR") { cls = "b-fail"; txt = `⚠ 200 · OCPI ${s.ocpiStatus}`; }
+              else if (st === "HTTP_200_INVALID_ENVELOPE" || st === "HTTP_200_MISSING_DATA" || st === "MISSING_IN_DETAILS" || st === "NOT_FOUND" || st === "METHOD_NOT_ALLOWED" || st === "AUTH_ERROR" || st === "SERVER_ERROR" || st === "UNREACHABLE") {
+                cls = "b-fail"; txt = s.httpStatus ? `✗ ${s.httpStatus}` : (st === "MISSING_IN_DETAILS" ? "MISSING" : st);
+              } else if (st === "HTTP_200_MISSING_TIMESTAMP" || st === "NOT_FOUND_NO_ENVELOPE") {
+                cls = "b-warn"; txt = st === "NOT_FOUND_NO_ENVELOPE" ? `⚠ ${s.httpStatus} · No Env` : "⚠ 200 · No TS";
+              } else if (st === "SKIP_NO_SAMPLE") { cls = "b-warn"; txt = "SKIP (no data)"; }
+              else { cls = "b-neutral"; txt = "Not probed"; }
+              return `<tr>
+                <td class="mono">${CertAPI.esc(s.module)}</td>
+                <td><span class="badge b-info">${CertAPI.esc(s.method)}</span></td>
+                <td class="mono" style="font-size:11px;white-space:nowrap">${CertAPI.esc(s.path)}</td>
+                <td><strong>${CertAPI.esc(s.label)}</strong></td>
+                <td><span class="badge ${s.spec === "REQ" ? "b-neutral" : "b-info"}">${CertAPI.esc(s.spec)}</span></td>
+                <td style="white-space:nowrap"><span class="badge ${cls}">${CertAPI.esc(txt)}</span></td>
+                <td style="font-size:11.5px;max-width:280px">${CertAPI.esc(s.note || "")}${s.bodySnippet ? ` <button type="button" class="btn btn-secondary btn-sm" style="padding:1px 5px;font-size:10px" onclick="viewSubBody('${CertAPI.esc(s.id)}')">View</button>` : ""}</td>
+              </tr>`;
+            }).join("") + `</tbody></table>`;
+        };
+        document.getElementById("emSubFilter").onchange = renderEmSubs;
+        renderEmSubs();
+      }
 
       // Render filterable Endpoint Pre-Check Checklist table
       if (emChecklist.length) {
@@ -510,68 +565,313 @@
         renderEmChk();
       }
 
-      // 4. Test Cases Tab
-      const modules = [...new Set(data.matrix.map(m => m.testCase.module))];
-      document.getElementById("tab-testcases").innerHTML = `
-        <div class="card">
-          <div class="toolbar">
-            <select id="tcModFilter"><option value="">All Modules</option>${modules.map(m => `<option>${CertAPI.esc(m)}</option>`).join("")}</select>
-            <select id="tcLevelFilter"><option value="">All Levels</option><option value="LEVEL_1">Level 1 (Mandatory)</option><option value="LEVEL_2">Level 2 (x-cih)</option><option value="LEVEL_3">Level 3 (Optional)</option></select>
-            <select id="tcVerifyFilter"><option value="">All Verification</option><option value="CONFIRMED">✓ Confirmed</option><option value="PENDING">○ Pending</option><option value="NEEDS_REVISION">! Needs Revision</option></select>
-            <select id="tcStatusFilter"><option value="">All Statuses</option><option>PASS</option><option>FAIL</option><option>WARNING</option><option>BLOCKED</option><option>NOT_APPLICABLE</option><option>NOT_EXECUTED</option></select>
-          </div>
-          <div class="table-wrap" id="tcTableWrap"></div>
-        </div>
-      `;
-      function renderTcTable() {
-        const mf = document.getElementById("tcModFilter").value;
-        const lf = document.getElementById("tcLevelFilter").value;
-        const vf = document.getElementById("tcVerifyFilter").value;
-        const sf = document.getElementById("tcStatusFilter").value;
-        const rows = data.matrix.filter(m => (!mf || m.testCase.module === mf) && (!lf || (m.testCase.certificationLevel || "LEVEL_1") === lf) && (!vf || (m.testCase.verificationStatus || "PENDING") === vf) && (!sf || m.status === sf));
-        const confirmedCnt = data.matrix.filter(m => m.testCase.verificationStatus === "CONFIRMED").length;
-        document.getElementById("tcTableWrap").innerHTML = `<div class="muted" style="font-size:12px;margin-bottom:8px">Test-case sign-off: <strong style="color:var(--pass)">${confirmedCnt}/${data.matrix.length} confirmed</strong> · ${data.matrix.length - confirmedCnt} pending your verification</div><table><thead><tr><th>Verified</th><th>Test ID</th><th>Level</th><th>Module</th><th>Title</th><th>Type</th><th>Prio</th><th>Status</th><th>Attempts</th><th>Actions</th></tr></thead><tbody>` +
-          rows.map(m => {
-            const vs = m.testCase.verificationStatus || "PENDING";
-            const vIcon = vs === "CONFIRMED" ? "✓ Confirmed" : vs === "NEEDS_REVISION" ? "! Revision" : "○ Pending";
-            const vCls = vs === "CONFIRMED" ? "b-pass" : vs === "NEEDS_REVISION" ? "b-warn" : "b-neutral";
-            const vTip = m.testCase.verifiedBy ? `${vs} by ${m.testCase.verifiedBy}` : "Click to confirm this test case";
-            const canVerify = CertAPI.hasPerm("catalogue:manage") || CertAPI.hasPerm("tests:execute");
-            const waivedCnt = (m.latestExecution?.validationResults || []).filter(v => (v.status === "FAIL" || v.status === "WARN") && v.ignored).length;
-            const ei = m.endpointImpact;
-            const impactBadge = ei
-              ? ei.state === "MUST_HAVE_MISSING"
-                ? ` <span class="badge b-warn" title="${CertAPI.esc(ei.reason)}">★ Must Have Gap</span>`
-                : ei.state === "HTTP_200_ERROR"
-                  ? ` <span class="badge b-fail" title="${CertAPI.esc(ei.reason)}">⚠ 200 OCPI Err</span>`
-                  : ei.state === "NOT_AVAILABLE" && m.status !== "NOT_APPLICABLE"
-                    ? ` <span class="badge b-neutral" title="${CertAPI.esc(ei.reason)}">⊘ Endpoint N/A</span>`
-                    : ""
-              : "";
-            return `
-            <tr>
-              <td style="white-space:nowrap">${canVerify ? `<button type="button" class="badge ${vCls}" style="border:1px solid var(--border);cursor:pointer" title="${CertAPI.esc(vTip)}" onclick="toggleTcVerify('${m.testCase._id}','${vs}')">${vIcon}</button>` : `<span class="badge ${vCls}" title="${CertAPI.esc(vTip)}">${vIcon}</span>`}</td>
-              <td class="mono"><strong>${CertAPI.esc(m.testCase.testCaseId)}</strong></td>
-              <td><span class="badge ${m.testCase.certificationLevel === "LEVEL_3" ? "b-info" : m.testCase.certificationLevel === "LEVEL_2" ? "b-warn" : "b-neutral"}">${CertAPI.esc((m.testCase.certificationLevel || "LEVEL_1").replace("_", " "))}</span></td>
-              <td>${CertAPI.esc(m.testCase.module)}</td>
-              <td>${CertAPI.esc(m.testCase.title)}</td>
-              <td><span class="badge b-neutral">${CertAPI.esc(m.testCase.executionType)}</span></td>
-              <td>${CertAPI.badge(m.severity)}</td>
-              <td style="white-space:nowrap">${CertAPI.badge(m.status)}${impactBadge}${waivedCnt ? ` <span class="badge b-warn" title="${waivedCnt} check(s) waived & documented in report">⚑ ${waivedCnt} waived</span>` : ""}</td>
-              <td>${m.attemptCount}</td>
-              <td style="white-space:nowrap">
-                ${CertAPI.hasPerm("tests:execute") ? `<button class="btn btn-primary btn-sm" onclick="runSingle('${m.testCase.testCaseId}')">Run</button> <button class="btn btn-secondary btn-sm" onclick="openManual('${m.testCase.testCaseId}')">Mark</button>` : ""}
-                ${m.latestExecution ? `<button class="btn btn-secondary btn-sm" onclick="inspectExec('${m.latestExecution.executionId}')">View</button>` : ""}
-                ${CertAPI.hasPerm("tests:execute") && m.attemptCount > 0 ? `<button class="btn btn-danger btn-sm" title="Clear previous results &amp; waived flags for ${m.testCase.testCaseId}" onclick="clearSingleTc('${m.testCase.testCaseId}', false)">Clear</button>` : ""}
-              </td>
-            </tr>`;
-          }).join("") + `</tbody></table>`;
+      // 4. Test Cases Tab — Milestone-Based Module-by-Module UI
+      const MILESTONE_ORDER = [
+        "Transport & Security",
+        "Versions",
+        "Credentials",
+        "Locations",
+        "Tariffs",
+        "Tokens",
+        "Sessions",
+        "CDRs",
+        "Commands",
+        "Charging Profiles",
+        "Hub Client Info",
+        "E2E Business Flows",
+      ];
+      const MILESTONE_DESC = {
+        "Transport & Security": "HTTPS, TLS, auth header encoding, Token rejection & error status codes.",
+        "Versions": "GET /versions & version_details URL discovery, role advertisement & deprecation checks.",
+        "Credentials": "OCPI handshake (GET / POST / PUT / DELETE) & token rotation.",
+        "Locations": "Locations, EVSEs, Connectors list/single/push/patch & schema validation.",
+        "Tariffs": "Tariff structures, price components, restrictions & currency validation.",
+        "Tokens": "Token pull/push/patch & real-time authorize flows.",
+        "Sessions": "Session filtering (date_from), push/patch updates & charging preferences.",
+        "CDRs": "Charge Detail Records pull/submit, Location header & cost breakdown.",
+        "Commands": "START_SESSION, STOP_SESSION, optional commands & async callbacks.",
+        "Charging Profiles": "Level 3 optional smart-charging profile get/set/clear operations.",
+        "Hub Client Info": "Level 3 (or HUB Level 1) connected-party status updates.",
+        "E2E Business Flows": "Cross-module end-to-end interoperability & billing scenarios.",
+      };
+
+      const rawModules = [...new Set(data.matrix.map(m => m.testCase.module))];
+      const orderedModules = [
+        ...MILESTONE_ORDER.filter(name => rawModules.includes(name)),
+        ...rawModules.filter(name => !MILESTONE_ORDER.includes(name)),
+      ];
+      if (!selectedMilestone || !orderedModules.includes(selectedMilestone)) {
+        selectedMilestone = orderedModules[0] || null;
       }
-      document.getElementById("tcModFilter").onchange = renderTcTable;
-      document.getElementById("tcLevelFilter").onchange = renderTcTable;
-      document.getElementById("tcVerifyFilter").onchange = renderTcTable;
-      document.getElementById("tcStatusFilter").onchange = renderTcTable;
-      renderTcTable();
+
+      const calcGroupStats = (items) => {
+        const total = items.length;
+        const pass = items.filter(x => x.status === "PASS").length;
+        const fail = items.filter(x => x.status === "FAIL").length;
+        const warn = items.filter(x => x.status === "WARNING").length;
+        const blocked = items.filter(x => x.status === "BLOCKED").length;
+        const na = items.filter(x => x.status === "NOT_APPLICABLE").length;
+        const pending = items.filter(x => x.status === "NOT_EXECUTED").length;
+        const executed = total - pending;
+        const applicable = total - na;
+        const scorePct = applicable > 0 ? Math.round((pass / applicable) * 100) : (na > 0 ? 100 : 0);
+        const confirmed = items.filter(x => x.testCase.verificationStatus === "CONFIRMED").length;
+        const endpointGaps = items.filter(x => x.endpointImpact && (x.endpointImpact.state === "MUST_HAVE_MISSING" || x.endpointImpact.state === "HTTP_200_ERROR" || (x.endpointImpact.state === "NOT_AVAILABLE" && x.status !== "NOT_APPLICABLE"))).length;
+        let state = "NOT_STARTED";
+        if (total > 0 && na === total) state = "ALL_NA";
+        else if (fail > 0) state = "HAS_FAIL";
+        else if (applicable > 0 && pass === applicable) state = "COMPLETE";
+        else if (executed > 0) state = "IN_PROGRESS";
+        return { total, pass, fail, warn, blocked, na, pending, executed, applicable, scorePct, confirmed, endpointGaps, state };
+      };
+
+      const renderSegmentedBar = (st, cls = "ms-bar") => {
+        const t = st.total || 1;
+        return `<div class="${cls}" title="Pass ${st.pass} · Fail ${st.fail} · Warn ${st.warn} · Blocked ${st.blocked} · N/A ${st.na} · Pending ${st.pending}">
+          ${st.pass ? `<div class="ms-seg-pass" style="width:${(st.pass / t) * 100}%"></div>` : ""}
+          ${st.fail ? `<div class="ms-seg-fail" style="width:${(st.fail / t) * 100}%"></div>` : ""}
+          ${st.warn ? `<div class="ms-seg-warn" style="width:${(st.warn / t) * 100}%"></div>` : ""}
+          ${st.blocked ? `<div class="ms-seg-blocked" style="width:${(st.blocked / t) * 100}%"></div>` : ""}
+          ${st.na ? `<div class="ms-seg-na" style="width:${(st.na / t) * 100}%"></div>` : ""}
+        </div>`;
+      };
+
+      const renderTcRowsHtml = (rows, showModCol = false) => {
+        if (!rows.length) {
+          return `<div class="empty">No test cases match the current filters in this milestone.</div>`;
+        }
+        return `<div class="table-wrap"><table><thead><tr>
+          <th>Verified</th>
+          <th>Test ID</th>
+          ${showModCol ? `<th>Module</th>` : ""}
+          <th>Test Case &amp; Endpoint</th>
+          <th>Level</th>
+          <th>Type</th>
+          <th>Prio</th>
+          <th>Status</th>
+          <th>Runs</th>
+          <th>Actions</th>
+        </tr></thead><tbody>` +
+        rows.map(m => {
+          const vs = m.testCase.verificationStatus || "PENDING";
+          const vIcon = vs === "CONFIRMED" ? "✓ Confirmed" : vs === "NEEDS_REVISION" ? "! Revision" : "○ Pending";
+          const vCls = vs === "CONFIRMED" ? "b-pass" : vs === "NEEDS_REVISION" ? "b-warn" : "b-neutral";
+          const vTip = m.testCase.verifiedBy ? `${vs} by ${m.testCase.verifiedBy}` : "Click to confirm this test case";
+          const canVerify = CertAPI.hasPerm("catalogue:manage") || CertAPI.hasPerm("tests:execute");
+          const waivedCnt = (m.latestExecution?.validationResults || []).filter(v => (v.status === "FAIL" || v.status === "WARN") && v.ignored).length;
+          const ei = m.endpointImpact;
+          const impactBadge = ei
+            ? ei.state === "MUST_HAVE_MISSING"
+              ? ` <span class="badge b-warn" title="${CertAPI.esc(ei.reason)}">★ Must Have Gap</span>`
+              : ei.state === "HTTP_200_ERROR"
+                ? ` <span class="badge b-fail" title="${CertAPI.esc(ei.reason)}">⚠ 200 OCPI Err</span>`
+                : ei.state === "NOT_AVAILABLE" && m.status !== "NOT_APPLICABLE"
+                  ? ` <span class="badge b-neutral" title="${CertAPI.esc(ei.reason)}">⊘ Endpoint N/A</span>`
+                  : ""
+            : "";
+          const verb = m.testCase.httpMethod ? `<span class="badge b-info" style="font-size:10px;padding:1px 5px">${CertAPI.esc(m.testCase.httpMethod)}</span>` : "";
+          const epHint = m.testCase.endpointSpec ? `<span class="mono muted" style="font-size:10.5px">${CertAPI.esc(m.testCase.endpointSpec)}</span>` : "";
+          return `
+          <tr>
+            <td style="white-space:nowrap">${canVerify ? `<button type="button" class="badge ${vCls}" style="border:1px solid var(--border);cursor:pointer" title="${CertAPI.esc(vTip)}" onclick="toggleTcVerify('${m.testCase._id}','${vs}')">${vIcon}</button>` : `<span class="badge ${vCls}" title="${CertAPI.esc(vTip)}">${vIcon}</span>`}</td>
+            <td class="mono" style="white-space:nowrap"><strong>${CertAPI.esc(m.testCase.testCaseId)}</strong></td>
+            ${showModCol ? `<td style="white-space:nowrap">${CertAPI.esc(m.testCase.module)}</td>` : ""}
+            <td style="min-width:240px;max-width:420px">
+              <div class="ms-tc-title">${CertAPI.esc(m.testCase.title)}</div>
+              ${(verb || epHint) ? `<div class="ms-tc-meta">${verb} ${epHint}</div>` : ""}
+            </td>
+            <td style="white-space:nowrap"><span class="badge ${m.testCase.certificationLevel === "LEVEL_3" ? "b-info" : m.testCase.certificationLevel === "LEVEL_2" ? "b-warn" : "b-neutral"}">${CertAPI.esc((m.testCase.certificationLevel || "LEVEL_1").replace("_", " "))}</span></td>
+            <td><span class="badge b-neutral">${CertAPI.esc(m.testCase.executionType)}</span></td>
+            <td>${CertAPI.badge(m.severity)}</td>
+            <td style="white-space:nowrap">${CertAPI.badge(m.status)}${impactBadge}${waivedCnt ? ` <span class="badge b-warn" title="${waivedCnt} check(s) waived & documented in report">⚑ ${waivedCnt} waived</span>` : ""}</td>
+            <td style="text-align:center">${m.attemptCount}</td>
+            <td style="white-space:nowrap">
+              ${CertAPI.hasPerm("tests:execute") ? `<button class="btn btn-primary btn-sm" onclick="runSingle('${m.testCase.testCaseId}')">Run</button> <button class="btn btn-secondary btn-sm" onclick="openManual('${m.testCase.testCaseId}')">Mark</button>` : ""}
+              ${m.latestExecution ? `<button class="btn btn-secondary btn-sm" onclick="inspectExec('${m.latestExecution.executionId}')">View</button>` : ""}
+              ${CertAPI.hasPerm("tests:execute") && m.attemptCount > 0 ? `<button class="btn btn-danger btn-sm" title="Clear previous results &amp; waived flags for ${m.testCase.testCaseId}" onclick="clearSingleTc('${m.testCase.testCaseId}', false)">Clear</button>` : ""}
+            </td>
+          </tr>`;
+        }).join("") + `</tbody></table></div>`;
+      };
+
+      const matchesTcFilters = (m) => {
+        if (tcFilters.level && (m.testCase.certificationLevel || "LEVEL_1") !== tcFilters.level) return false;
+        if (tcFilters.verify && (m.testCase.verificationStatus || "PENDING") !== tcFilters.verify) return false;
+        if (tcFilters.status && m.status !== tcFilters.status) return false;
+        if (tcFilters.search) {
+          const q = tcFilters.search.toLowerCase();
+          const hay = `${m.testCase.testCaseId} ${m.testCase.title} ${m.testCase.module} ${m.testCase.endpointSpec || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      };
+
+      function renderTestCasesMilestoneUI() {
+        const overall = calcGroupStats(data.matrix);
+        const modStatsList = orderedModules.map((mod, idx) => {
+          const items = data.matrix.filter(m => m.testCase.module === mod);
+          return { mod, idx, items, stats: calcGroupStats(items) };
+        });
+        const completedMilestones = modStatsList.filter(x => x.stats.state === "COMPLETE" || x.stats.state === "ALL_NA").length;
+        const activeIdx = Math.max(0, orderedModules.indexOf(selectedMilestone));
+        const activeEntry = modStatsList[activeIdx] || modStatsList[0];
+
+        const stateBadge = (st) => {
+          if (st === "COMPLETE") return `<span class="badge b-pass">✓ Done</span>`;
+          if (st === "HAS_FAIL") return `<span class="badge b-fail">✗ Fail</span>`;
+          if (st === "ALL_NA") return `<span class="badge b-neutral">⊘ N/A</span>`;
+          if (st === "IN_PROGRESS") return `<span class="badge b-warn">◐ In Progress</span>`;
+          return `<span class="badge b-neutral">○ Pending</span>`;
+        };
+
+        const activeRows = activeEntry ? activeEntry.items.filter(matchesTcFilters) : [];
+        const allFilteredRows = data.matrix.filter(matchesTcFilters);
+
+        document.getElementById("tab-testcases").innerHTML = `
+          <div class="card ms-summary-strip">
+            <div class="ms-summary-top">
+              <div>
+                <div style="font-size:14px;font-weight:700;color:var(--text)">Milestone Coverage: ${completedMilestones} / ${orderedModules.length} Modules Completed</div>
+                <div class="muted" style="font-size:12px;margin-top:2px">
+                  Executed: <strong>${overall.executed}/${overall.total}</strong> ·
+                  <span style="color:var(--pass);font-weight:600">Pass: ${overall.pass}</span> ·
+                  <span style="color:var(--fail);font-weight:600">Fail: ${overall.fail}</span> ·
+                  <span style="color:var(--warn);font-weight:600">Warn: ${overall.warn}</span> ·
+                  N/A: ${overall.na} ·
+                  Pending: ${overall.pending} ·
+                  Your Sign-off: <strong style="color:var(--pass)">${overall.confirmed}/${overall.total}</strong>
+                </div>
+              </div>
+              <div class="ms-view-toggle">
+                <button type="button" class="${tcViewMode === "MILESTONE" ? "active" : ""}" onclick="setTcViewMode('MILESTONE')">Milestone Modules</button>
+                <button type="button" class="${tcViewMode === "ALL" ? "active" : ""}" onclick="setTcViewMode('ALL')">All Flat (${data.matrix.length})</button>
+              </div>
+            </div>
+            ${renderSegmentedBar(overall, "ms-overall-bar")}
+            <div class="toolbar" style="margin-bottom:0">
+              <input id="tcSearchInput" type="search" placeholder="Search ID, title or endpoint…" value="${CertAPI.esc(tcFilters.search)}" style="max-width:250px" />
+              <select id="tcLevelFilter" style="width:auto">
+                <option value="">All Levels</option>
+                <option value="LEVEL_1" ${tcFilters.level === "LEVEL_1" ? "selected" : ""}>Level 1 (Mandatory)</option>
+                <option value="LEVEL_2" ${tcFilters.level === "LEVEL_2" ? "selected" : ""}>Level 2 (x-cih)</option>
+                <option value="LEVEL_3" ${tcFilters.level === "LEVEL_3" ? "selected" : ""}>Level 3 (Optional)</option>
+              </select>
+              <select id="tcVerifyFilter" style="width:auto">
+                <option value="">All Sign-off</option>
+                <option value="CONFIRMED" ${tcFilters.verify === "CONFIRMED" ? "selected" : ""}>✓ Confirmed</option>
+                <option value="PENDING" ${tcFilters.verify === "PENDING" ? "selected" : ""}>○ Pending</option>
+                <option value="NEEDS_REVISION" ${tcFilters.verify === "NEEDS_REVISION" ? "selected" : ""}>! Needs Revision</option>
+              </select>
+              <select id="tcStatusFilter" style="width:auto">
+                <option value="">All Statuses</option>
+                ${["PASS","FAIL","WARNING","BLOCKED","NOT_APPLICABLE","NOT_EXECUTED"].map(s => `<option ${tcFilters.status === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+              ${(tcFilters.search || tcFilters.level || tcFilters.verify || tcFilters.status)
+                ? `<button type="button" class="btn btn-secondary btn-sm" onclick="resetTcFilters()">Reset Filters</button>`
+                : ""}
+            </div>
+          </div>
+
+          ${tcViewMode === "MILESTONE" ? `
+            <div class="ms-grid">
+              ${modStatsList.map(entry => {
+                const st = entry.stats;
+                const isActive = activeEntry && entry.mod === activeEntry.mod;
+                return `
+                  <button type="button" class="ms-card ${isActive ? "active" : ""}" onclick="selectMilestone('${CertAPI.esc(entry.mod)}')">
+                    <div class="ms-card-top">
+                      <span class="ms-step">M${entry.idx + 1}</span>
+                      ${stateBadge(st.state)}
+                    </div>
+                    <div class="ms-card-title" title="${CertAPI.esc(entry.mod)}">${CertAPI.esc(entry.mod)}</div>
+                    ${renderSegmentedBar(st)}
+                    <div class="ms-card-stats">
+                      <span class="s-pass">${st.pass}✓</span>
+                      ${st.fail ? `<span class="s-fail">${st.fail}✗</span>` : ""}
+                      ${st.warn ? `<span class="s-warn">${st.warn}!</span>` : ""}
+                      <span>${st.executed}/${st.total}</span>
+                      <span style="margin-left:auto;font-weight:700;color:var(--text)">${st.scorePct}%</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px" class="muted">
+                      <span>Verified: ${st.confirmed}/${st.total}</span>
+                      ${st.endpointGaps ? `<span style="color:var(--warn);font-weight:600">⚠ ${st.endpointGaps} gap(s)</span>` : ""}
+                    </div>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+
+            ${activeEntry ? `
+              <div class="card ms-workspace">
+                <div class="ms-ws-header">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                      <span class="ms-step" style="background:var(--accent);color:#fff;border-color:var(--accent)">Milestone ${activeEntry.idx + 1} of ${orderedModules.length}</span>
+                      ${stateBadge(activeEntry.stats.state)}
+                      <span class="badge b-neutral">${activeEntry.stats.scorePct}% compliance</span>
+                      ${activeEntry.stats.endpointGaps ? `<span class="badge b-warn">⚠ ${activeEntry.stats.endpointGaps} endpoint gap(s)</span>` : ""}
+                    </div>
+                    <h3 class="ms-ws-title">${CertAPI.esc(activeEntry.mod)}</h3>
+                    <div class="muted" style="font-size:12px">${CertAPI.esc(MILESTONE_DESC[activeEntry.mod] || "Module conformance test cases.")}</div>
+                  </div>
+                  <div class="ms-nav-btns">
+                    ${activeEntry.idx > 0 ? `<button type="button" class="btn btn-secondary btn-sm" onclick="selectMilestone('${CertAPI.esc(orderedModules[activeEntry.idx - 1])}')">← ${CertAPI.esc(orderedModules[activeEntry.idx - 1])}</button>` : ""}
+                    ${CertAPI.hasPerm("tests:execute") ? `<button type="button" class="btn btn-primary btn-sm" onclick="runModule('${CertAPI.esc(activeEntry.mod)}')">▶ Run ${CertAPI.esc(activeEntry.mod)}</button>` : ""}
+                    ${activeEntry.idx < orderedModules.length - 1 ? `<button type="button" class="btn btn-secondary btn-sm" onclick="selectMilestone('${CertAPI.esc(orderedModules[activeEntry.idx + 1])}')">${CertAPI.esc(orderedModules[activeEntry.idx + 1])} →</button>` : ""}
+                  </div>
+                </div>
+                <div style="margin-bottom:10px">
+                  ${renderSegmentedBar(activeEntry.stats, "ms-overall-bar")}
+                  <div class="muted" style="font-size:11.5px;margin-top:5px">
+                    Showing <strong>${activeRows.length}</strong> of <strong>${activeEntry.items.length}</strong> test(s) in this chunk ·
+                    Pass: <strong style="color:var(--pass)">${activeEntry.stats.pass}</strong> ·
+                    Fail: <strong style="color:var(--fail)">${activeEntry.stats.fail}</strong> ·
+                    Warn: <strong style="color:var(--warn)">${activeEntry.stats.warn}</strong> ·
+                    N/A: ${activeEntry.stats.na} ·
+                    Pending: ${activeEntry.stats.pending} ·
+                    Verified: <strong>${activeEntry.stats.confirmed}/${activeEntry.items.length}</strong>
+                  </div>
+                </div>
+                ${renderTcRowsHtml(activeRows, false)}
+              </div>
+            ` : `<div class="card empty">No applicable test cases found.</div>`}
+          ` : `
+            <div class="card">
+              <div class="muted" style="font-size:12px;margin-bottom:8px">Showing <strong>${allFilteredRows.length}</strong> of ${data.matrix.length} total test case(s)</div>
+              ${renderTcRowsHtml(allFilteredRows, true)}
+            </div>
+          `}
+        `;
+
+        const searchEl = document.getElementById("tcSearchInput");
+        if (searchEl) {
+          searchEl.oninput = (e) => {
+            tcFilters.search = e.target.value;
+            const pos = e.target.selectionStart;
+            renderTestCasesMilestoneUI();
+            const again = document.getElementById("tcSearchInput");
+            if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+          };
+        }
+        document.getElementById("tcLevelFilter").onchange = (e) => { tcFilters.level = e.target.value; renderTestCasesMilestoneUI(); };
+        document.getElementById("tcVerifyFilter").onchange = (e) => { tcFilters.verify = e.target.value; renderTestCasesMilestoneUI(); };
+        document.getElementById("tcStatusFilter").onchange = (e) => { tcFilters.status = e.target.value; renderTestCasesMilestoneUI(); };
+      }
+
+      window.selectMilestone = (mod) => {
+        selectedMilestone = mod;
+        tcViewMode = "MILESTONE";
+        renderTestCasesMilestoneUI();
+      };
+      window.setTcViewMode = (mode) => {
+        tcViewMode = mode;
+        renderTestCasesMilestoneUI();
+      };
+      window.resetTcFilters = () => {
+        tcFilters = { search: "", level: "", verify: "", status: "" };
+        renderTestCasesMilestoneUI();
+      };
+      renderTestCasesMilestoneUI();
 
       // 5. Execution Results Tab
       const executed = data.matrix.filter(m => m.latestExecution);
@@ -778,6 +1078,21 @@
       } catch (err) {
         CertAPI.toast(err.message, "error");
       }
+    };
+
+    window.viewSubBody = (subId) => {
+      const item = (currentData?.project?.lastEndpointMatrix?.subEndpoints || []).find(s => s.id === subId);
+      if (!item) return;
+      let pretty = item.bodySnippet || "";
+      try { pretty = JSON.stringify(JSON.parse(item.bodySnippet), null, 2); } catch {}
+      openDetailModal(`${item.method} ${item.path} — ${item.label}`, `
+        <p style="margin:0 0 8px"><strong>Probed URL:</strong> <code class="mono">${CertAPI.esc(item.probeUrl || "")}</code></p>
+        <p style="margin:0 0 8px"><strong>Status:</strong> ${CertAPI.esc(item.status)} (HTTP ${item.httpStatus ?? "—"} / OCPI ${item.ocpiStatus ?? "—"})</p>
+        <div class="json-panel">
+          <div class="json-panel-bar"><strong>Captured Response Body (Snippet)</strong></div>
+          <pre class="json-box">${CertAPI.esc(pretty)}</pre>
+        </div>
+      `);
     };
 
     window.viewPrecheckBody = (itemId) => {

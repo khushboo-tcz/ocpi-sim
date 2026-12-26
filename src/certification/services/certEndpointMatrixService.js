@@ -292,6 +292,101 @@ function getAllowMethodsFromHeaders(headers = {}) {
   return [];
 }
 
+/**
+ * Official OCPI 2.2.1 sub-endpoint path definitions per role (CPO / EMSP / HUB).
+ * Covers list vs single object vs nested EVSE / connector / command endpoints.
+ */
+function getOcpi221SubEndpoints(sutRole = "CPO") {
+  const role = String(sutRole || "CPO").toUpperCase();
+
+  const common = [
+    { id: "PRE-VER-LIST", module: "versions", level: "LEVEL_1", method: "GET", path: "/versions", label: "List supported OCPI versions", spec: "REQ", sampleProbe: "VERSIONS_LIST" },
+    { id: "PRE-VER-DET", module: "versions", level: "LEVEL_1", method: "GET", path: "/{version}/details", label: "Version details & endpoints list", spec: "REQ", sampleProbe: "VERSION_DETAILS" },
+    { id: "PRE-CRD-GET", module: "credentials", level: "LEVEL_1", method: "GET", path: "/credentials", label: "Get credentials object", spec: "REQ" },
+    { id: "PRE-CRD-POST", module: "credentials", level: "LEVEL_1", method: "POST", path: "/credentials", label: "Register credentials (handshake)", spec: "REQ" },
+    { id: "PRE-CRD-PUT", module: "credentials", level: "LEVEL_1", method: "PUT", path: "/credentials", label: "Update credentials", spec: "REQ" },
+    { id: "PRE-CRD-DEL", module: "credentials", level: "LEVEL_1", method: "DELETE", path: "/credentials", label: "Unregister credentials", spec: "REQ" },
+  ];
+
+  if (role === "CPO") {
+    return [
+      ...common,
+      // Locations (Sender) — all 4 GET levels!
+      { id: "PRE-LOC-LIST", module: "locations", level: "LEVEL_1", method: "GET", path: "/locations", label: "All locations (paginated list)", spec: "REQ", sampleProbe: "LOC_LIST" },
+      { id: "PRE-LOC-SINGLE", module: "locations", level: "LEVEL_1", method: "GET", path: "/locations/{location_id}", label: "Single location", spec: "REQ", sampleProbe: "LOC_SINGLE" },
+      { id: "PRE-LOC-EVSE", module: "locations", level: "LEVEL_1", method: "GET", path: "/locations/{location_id}/{evse_uid}", label: "Single EVSE", spec: "REQ", sampleProbe: "LOC_EVSE" },
+      { id: "PRE-LOC-CONN", module: "locations", level: "LEVEL_1", method: "GET", path: "/locations/{location_id}/{evse_uid}/{connector_id}", label: "Single connector", spec: "REQ", sampleProbe: "LOC_CONN" },
+      // Tariffs (Sender)
+      { id: "PRE-TAR-LIST", module: "tariffs", level: "LEVEL_1", method: "GET", path: "/tariffs", label: "All tariffs (paginated list)", spec: "REQ" },
+      // Sessions (Sender)
+      { id: "PRE-SES-LIST", module: "sessions", level: "LEVEL_1", method: "GET", path: "/sessions?date_from=...", label: "All sessions (mandatory date_from)", spec: "REQ" },
+      { id: "PRE-SES-PREF", module: "sessions", level: "LEVEL_1", method: "PUT", path: "/sessions/{session_id}/charging_preferences", label: "Set session charging preferences", spec: "OPT" },
+      // CDRs (Sender)
+      { id: "PRE-CDR-LIST", module: "cdrs", level: "LEVEL_1", method: "GET", path: "/cdrs", label: "All CDRs (paginated list)", spec: "REQ" },
+      // Tokens (Receiver)
+      { id: "PRE-TOK-GET", module: "tokens", level: "LEVEL_1", method: "GET", path: "/tokens/{cc}/{pid}/{token_uid}", label: "Get single pushed token", spec: "REQ" },
+      { id: "PRE-TOK-PUT", module: "tokens", level: "LEVEL_1", method: "PUT", path: "/tokens/{cc}/{pid}/{token_uid}", label: "Push / replace token", spec: "REQ" },
+      { id: "PRE-TOK-PATCH", module: "tokens", level: "LEVEL_1", method: "PATCH", path: "/tokens/{cc}/{pid}/{token_uid}", label: "Patch token (partial update)", spec: "REQ" },
+      // Commands (Receiver)
+      { id: "PRE-CMD-START", module: "commands", level: "LEVEL_1", method: "POST", path: "/commands/START_SESSION", label: "Command: START_SESSION", spec: "REQ" },
+      { id: "PRE-CMD-STOP", module: "commands", level: "LEVEL_1", method: "POST", path: "/commands/STOP_SESSION", label: "Command: STOP_SESSION", spec: "REQ" },
+      { id: "PRE-CMD-RSV", module: "commands", level: "LEVEL_1", method: "POST", path: "/commands/RESERVE_NOW", label: "Command: RESERVE_NOW", spec: "OPT" },
+      { id: "PRE-CMD-CRSV", module: "commands", level: "LEVEL_1", method: "POST", path: "/commands/CANCEL_RESERVATION", label: "Command: CANCEL_RESERVATION", spec: "OPT" },
+      { id: "PRE-CMD-UNLK", module: "commands", level: "LEVEL_1", method: "POST", path: "/commands/UNLOCK_CONNECTOR", label: "Command: UNLOCK_CONNECTOR", spec: "OPT" },
+      // Charging Profiles (Receiver - Level 3)
+      { id: "PRE-CHP-GET", module: "chargingprofiles", level: "LEVEL_3", method: "GET", path: "/chargingprofiles/{session_id}", label: "Get active charging profile", spec: "OPT" },
+      { id: "PRE-CHP-PUT", module: "chargingprofiles", level: "LEVEL_3", method: "PUT", path: "/chargingprofiles/{session_id}", label: "Set charging profile", spec: "OPT" },
+      { id: "PRE-CHP-DEL", module: "chargingprofiles", level: "LEVEL_3", method: "DELETE", path: "/chargingprofiles/{session_id}", label: "Clear charging profile", spec: "OPT" },
+      // Hub Client Info (Receiver - Level 3)
+      { id: "PRE-HUB-GET", module: "hubclientinfo", level: "LEVEL_3", method: "GET", path: "/hubclientinfo/{cc}/{pid}", label: "Get client info", spec: "OPT" },
+      { id: "PRE-HUB-PUT", module: "hubclientinfo", level: "LEVEL_3", method: "PUT", path: "/hubclientinfo/{cc}/{pid}", label: "Push client info", spec: "OPT" },
+    ];
+  }
+
+  if (role === "EMSP") {
+    return [
+      ...common,
+      // Locations (Receiver) — Location, EVSE, Connector × GET/PUT/PATCH
+      { id: "PRE-LOC-GET", module: "locations", level: "LEVEL_1", method: "GET", path: "/locations/{cc}/{pid}/{location_id}", label: "Get single pushed location", spec: "REQ" },
+      { id: "PRE-LOC-PUT", module: "locations", level: "LEVEL_1", method: "PUT", path: "/locations/{cc}/{pid}/{location_id}", label: "Push / replace location", spec: "REQ" },
+      { id: "PRE-LOC-PATCH", module: "locations", level: "LEVEL_1", method: "PATCH", path: "/locations/{cc}/{pid}/{location_id}", label: "Patch location", spec: "REQ" },
+      { id: "PRE-LOC-EVSE-GET", module: "locations", level: "LEVEL_1", method: "GET", path: "/locations/{cc}/{pid}/{location_id}/{evse_uid}", label: "Get single EVSE", spec: "REQ" },
+      { id: "PRE-LOC-EVSE-PUT", module: "locations", level: "LEVEL_1", method: "PUT", path: "/locations/{cc}/{pid}/{location_id}/{evse_uid}", label: "Push / replace EVSE", spec: "REQ" },
+      { id: "PRE-LOC-EVSE-PATCH", module: "locations", level: "LEVEL_1", method: "PATCH", path: "/locations/{cc}/{pid}/{location_id}/{evse_uid}", label: "Patch EVSE", spec: "REQ" },
+      { id: "PRE-LOC-CONN-GET", module: "locations", level: "LEVEL_1", method: "GET", path: "/locations/{cc}/{pid}/{location_id}/{evse_uid}/{connector_id}", label: "Get single connector", spec: "REQ" },
+      { id: "PRE-LOC-CONN-PUT", module: "locations", level: "LEVEL_1", method: "PUT", path: "/locations/{cc}/{pid}/{location_id}/{evse_uid}/{connector_id}", label: "Push / replace connector", spec: "REQ" },
+      { id: "PRE-LOC-CONN-PATCH", module: "locations", level: "LEVEL_1", method: "PATCH", path: "/locations/{cc}/{pid}/{location_id}/{evse_uid}/{connector_id}", label: "Patch connector", spec: "REQ" },
+      // Tariffs (Receiver)
+      { id: "PRE-TAR-GET", module: "tariffs", level: "LEVEL_1", method: "GET", path: "/tariffs/{cc}/{pid}/{tariff_id}", label: "Get single pushed tariff", spec: "REQ" },
+      { id: "PRE-TAR-PUT", module: "tariffs", level: "LEVEL_1", method: "PUT", path: "/tariffs/{cc}/{pid}/{tariff_id}", label: "Push / replace tariff", spec: "REQ" },
+      { id: "PRE-TAR-DEL", module: "tariffs", level: "LEVEL_1", method: "DELETE", path: "/tariffs/{cc}/{pid}/{tariff_id}", label: "Delete tariff", spec: "REQ" },
+      // Tokens (Sender)
+      { id: "PRE-TOK-LIST", module: "tokens", level: "LEVEL_1", method: "GET", path: "/tokens", label: "All tokens (paginated list)", spec: "REQ" },
+      { id: "PRE-TOK-AUTH", module: "tokens", level: "LEVEL_1", method: "POST", path: "/tokens/{token_uid}/authorize", label: "Real-time authorize token", spec: "REQ" },
+      // Sessions (Receiver)
+      { id: "PRE-SES-GET", module: "sessions", level: "LEVEL_1", method: "GET", path: "/sessions/{cc}/{pid}/{session_id}", label: "Get single pushed session", spec: "REQ" },
+      { id: "PRE-SES-PUT", module: "sessions", level: "LEVEL_1", method: "PUT", path: "/sessions/{cc}/{pid}/{session_id}", label: "Push / replace session", spec: "REQ" },
+      { id: "PRE-SES-PATCH", module: "sessions", level: "LEVEL_1", method: "PATCH", path: "/sessions/{cc}/{pid}/{session_id}", label: "Patch session", spec: "REQ" },
+      // CDRs (Receiver)
+      { id: "PRE-CDR-POST", module: "cdrs", level: "LEVEL_1", method: "POST", path: "/cdrs", label: "Submit new CDR (returns Location header)", spec: "REQ" },
+      { id: "PRE-CDR-GET", module: "cdrs", level: "LEVEL_1", method: "GET", path: "/cdrs/{cdr_id}", label: "Retrieve CDR via Location URL", spec: "REQ" },
+      // Commands (Sender callback)
+      { id: "PRE-CMD-CB", module: "commands", level: "LEVEL_1", method: "POST", path: "{response_url}", label: "Receive async CommandResult callback", spec: "REQ" },
+      // Charging Profiles (Sender - Level 3)
+      { id: "PRE-CHP-CB", module: "chargingprofiles", level: "LEVEL_3", method: "POST", path: "{response_url}", label: "Receive async ChargingProfileResult", spec: "OPT" },
+      { id: "PRE-CHP-PUT", module: "chargingprofiles", level: "LEVEL_3", method: "PUT", path: "/chargingprofiles/{session_id}", label: "Receive active charging profile push", spec: "OPT" },
+      // Hub Client Info (Receiver - Level 3)
+      { id: "PRE-HUB-GET", module: "hubclientinfo", level: "LEVEL_3", method: "GET", path: "/hubclientinfo/{cc}/{pid}", label: "Get client info", spec: "OPT" },
+      { id: "PRE-HUB-PUT", module: "hubclientinfo", level: "LEVEL_3", method: "PUT", path: "/hubclientinfo/{cc}/{pid}", label: "Push client info", spec: "OPT" },
+    ];
+  }
+
+  return [
+    ...common,
+    { id: "PRE-HUB-LIST", module: "hubclientinfo", level: "LEVEL_1", method: "GET", path: "/hubclientinfo", label: "List connected Hub clients", spec: "REQ" },
+  ];
+}
+
 function inspectOcpiProbeResponse(res, { isNonExistentProbe = false } = {}) {
   if (!res || !res.ok) {
     return {
@@ -679,6 +774,9 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
     });
   }
 
+  let locListProbe = null;
+  let locListRawBody = null;
+
   for (const mod of specModules) {
     let epUrl = "";
     let advertised = false;
@@ -836,6 +934,11 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
         if (probe.status === "HTTP_200_OCPI_ERROR") http200WithOcpiError += 1;
         if (probe.status === "HTTP_200_INVALID_ENVELOPE") invalidEnvelopeCount += 1;
 
+        if (mod.identifier === "locations" && role === "CPO") {
+          locListProbe = { ...probe, probeUrl };
+          locListRawBody = gRes?.ok ? gRes.response.body : null;
+        }
+
         methodResults[verb] = {
           spec: meta.spec,
           status: probe.status,
@@ -950,10 +1053,147 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
     });
   }
 
-  const checklistPass = checklist.filter((c) => c.status === "PASS").length;
-  const checklistFail = checklist.filter((c) => c.status === "FAIL").length;
-  const checklistWarn = checklist.filter((c) => c.status === "WARN").length;
-  const checklistSkip = checklist.filter((c) => c.status === "SKIP" || c.status === "INFO").length;
+  let checklistPass = checklist.filter((c) => c.status === "PASS").length;
+  let checklistFail = checklist.filter((c) => c.status === "FAIL").length;
+  let checklistWarn = checklist.filter((c) => c.status === "WARN").length;
+  let checklistSkip = checklist.filter((c) => c.status === "SKIP" || c.status === "INFO").length;
+
+  // Step 4: Build Sub-Endpoint Path Matrix (and live-probe CPO Locations sub-endpoints: single location / EVSE / connector!)
+  const subDefs = getOcpi221SubEndpoints(role);
+  const subEndpoints = [];
+  const sampleLoc =
+    role === "CPO" && Array.isArray(locListRawBody?.data) && locListRawBody.data.length > 0
+      ? locListRawBody.data[0]
+      : null;
+  const sampleLocId = sampleLoc?.id ? String(sampleLoc.id) : null;
+  const sampleEvse = Array.isArray(sampleLoc?.evses) && sampleLoc.evses.length > 0 ? sampleLoc.evses[0] : null;
+  const sampleEvseUid = sampleEvse?.uid ? String(sampleEvse.uid) : null;
+  const sampleConn =
+    Array.isArray(sampleEvse?.connectors) && sampleEvse.connectors.length > 0 ? sampleEvse.connectors[0] : null;
+  const sampleConnId = sampleConn?.id ? String(sampleConn.id) : null;
+
+  const locMod = results.find((r) => r.identifier === "locations");
+  const locBaseUrl = locMod?.url ? locMod.url.replace(/\/+$/, "") : "";
+
+  for (const sd of subDefs) {
+    const modEntry = results.find((r) => r.identifier === sd.module);
+    const advertised = Boolean(modEntry?.advertised);
+    const entry = {
+      id: sd.id,
+      module: sd.module,
+      level: sd.level,
+      method: sd.method,
+      path: sd.path,
+      label: sd.label,
+      spec: sd.spec,
+      advertised,
+      status: !advertised ? "MISSING_IN_DETAILS" : "NOT_PROBED",
+      httpStatus: null,
+      ocpiStatus: null,
+      ocpiStatusMessage: null,
+      probeUrl: null,
+      note: !advertised ? `Module "${sd.module}" not advertised in version_details.` : "Safe mode: not destructively probed (verify in Test Cases tab).",
+      bodySnippet: null,
+    };
+
+    if (advertised && runProbes) {
+      if (sd.sampleProbe === "VERSIONS_LIST") {
+        const p = inspectOcpiProbeResponse(verRes);
+        Object.assign(entry, { status: p.status, httpStatus: p.httpStatus, ocpiStatus: p.ocpiStatus, ocpiStatusMessage: p.ocpiStatusMessage, probeUrl: versionsUrl, note: p.errorReason || "Versions list valid.", bodySnippet: p.bodySnippet });
+      } else if (sd.sampleProbe === "VERSION_DETAILS") {
+        const p = detailUrl ? inspectOcpiProbeResponse(detRes) : null;
+        if (p) Object.assign(entry, { status: p.status, httpStatus: p.httpStatus, ocpiStatus: p.ocpiStatus, ocpiStatusMessage: p.ocpiStatusMessage, probeUrl: detailUrl, note: p.errorReason || `Version details valid (${discovered.length} endpoint(s)).`, bodySnippet: p.bodySnippet });
+        else Object.assign(entry, { status: "MISSING_IN_DETAILS", note: "No matching version_details URL found." });
+      } else if (sd.sampleProbe === "LOC_LIST" && locListProbe) {
+        Object.assign(entry, { status: locListProbe.status, httpStatus: locListProbe.httpStatus, ocpiStatus: locListProbe.ocpiStatus, ocpiStatusMessage: locListProbe.ocpiStatusMessage, probeUrl: locListProbe.probeUrl, note: locListProbe.errorReason || `Returned ${locListProbe.dataCount ?? 0} location(s).`, bodySnippet: locListProbe.bodySnippet });
+      } else if (["LOC_SINGLE", "LOC_EVSE", "LOC_CONN"].includes(sd.sampleProbe)) {
+        let targetUrl = null;
+        let skipMsg = null;
+        if (!locBaseUrl) skipMsg = "Locations endpoint URL missing.";
+        else if (sd.sampleProbe === "LOC_SINGLE") {
+          if (sampleLocId) targetUrl = `${locBaseUrl}/${encodeURIComponent(sampleLocId)}`;
+          else skipMsg = "GET /locations returned no location object to probe single location.";
+        } else if (sd.sampleProbe === "LOC_EVSE") {
+          if (sampleLocId && sampleEvseUid) targetUrl = `${locBaseUrl}/${encodeURIComponent(sampleLocId)}/${encodeURIComponent(sampleEvseUid)}`;
+          else skipMsg = "First location returned no EVSE uid to probe single EVSE.";
+        } else if (sd.sampleProbe === "LOC_CONN") {
+          if (sampleLocId && sampleEvseUid && sampleConnId) targetUrl = `${locBaseUrl}/${encodeURIComponent(sampleLocId)}/${encodeURIComponent(sampleEvseUid)}/${encodeURIComponent(sampleConnId)}`;
+          else skipMsg = "First EVSE returned no connector id to probe single connector.";
+        }
+
+        if (targetUrl) {
+          const sRes = await executeHttpRequest({ method: "GET", url: targetUrl, headers, timeoutMs: Math.min(timeoutMs, 8000) });
+          const p = inspectOcpiProbeResponse(sRes);
+          if (p.status === "HTTP_200_OCPI_ERROR") http200WithOcpiError += 1;
+          if (p.status === "HTTP_200_INVALID_ENVELOPE") invalidEnvelopeCount += 1;
+          Object.assign(entry, {
+            status: p.status,
+            httpStatus: p.httpStatus,
+            ocpiStatus: p.ocpiStatus,
+            ocpiStatusMessage: p.ocpiStatusMessage,
+            probeUrl: targetUrl,
+            note: p.errorReason || `HTTP 200 confirmed with OCPI status_code=1000 (${sd.label}).`,
+            bodySnippet: p.bodySnippet,
+          });
+          // Also push directly to checklist so single location / EVSE / connector show up in Pre-Check Checklist!
+          const chkSt = p.status === "EXISTS" ? "PASS" : p.status === "HTTP_200_MISSING_TIMESTAMP" ? "WARN" : "FAIL";
+          pushCheck({
+            id: sd.id,
+            module: sd.module,
+            level: sd.level,
+            category: "HTTP_200_BODY",
+            method: "GET",
+            title: `Locations: ${sd.label} (${sd.path})`,
+            status: chkSt,
+            expected: "HTTP 200 with valid OCPI envelope, status_code=1000, timestamp & data",
+            actual: p.httpStatus === null ? "Unreachable" : `HTTP ${p.httpStatus} / OCPI ${p.ocpiStatus ?? "missing"}${p.ocpiStatusMessage ? ` (${p.ocpiStatusMessage})` : ""}`,
+            detail: p.errorReason || `Live-probed successfully using real IDs from GET /locations.`,
+            probeUrl: targetUrl,
+            bodySnippet: p.bodySnippet,
+          });
+        } else {
+          entry.status = "SKIP_NO_SAMPLE";
+          entry.note = skipMsg;
+          pushCheck({
+            id: sd.id,
+            module: sd.module,
+            level: sd.level,
+            category: "HTTP_200_BODY",
+            method: "GET",
+            title: `Locations: ${sd.label} (${sd.path})`,
+            status: "SKIP",
+            expected: "HTTP 200 with valid OCPI envelope & status_code=1000",
+            actual: "Skipped (no live sample ID)",
+            detail: skipMsg,
+            probeUrl: locBaseUrl || versionsUrl,
+            bodySnippet: null,
+          });
+        }
+      } else if (modEntry?.methods?.[sd.method]?.status === "EXISTS_ALLOW_HEADER") {
+        entry.status = "EXISTS_ALLOW_HEADER";
+        entry.note = `Confirmed in OPTIONS Allow header on ${sd.module} endpoint.`;
+      } else if (sd.method === "GET" && modEntry?.methods?.GET?.httpStatus !== null && !["LOC_LIST"].includes(sd.sampleProbe || "")) {
+        const gm = modEntry.methods.GET;
+        Object.assign(entry, {
+          status: gm.status,
+          httpStatus: gm.httpStatus,
+          ocpiStatus: gm.ocpiStatus,
+          ocpiStatusMessage: gm.ocpiStatusMessage,
+          probeUrl: gm.probeUrl || null,
+          note: gm.errorReason || gm.desc || "",
+          bodySnippet: gm.bodySnippet || null,
+        });
+      }
+    }
+
+    subEndpoints.push(entry);
+  }
+
+  // Recompute checklist summary after appending live-probed sub-endpoint checks
+  checklistPass = checklist.filter((c) => c.status === "PASS").length;
+  checklistFail = checklist.filter((c) => c.status === "FAIL").length;
+  checklistWarn = checklist.filter((c) => c.status === "WARN").length;
+  checklistSkip = checklist.filter((c) => c.status === "SKIP" || c.status === "INFO").length;
 
   const mustHaveGaps = Object.entries(prevOverrides).filter(([key, ov]) => {
     if (ov?.state !== "MUST_HAVE") return false;
@@ -990,6 +1230,7 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
     },
     overrides: prevOverrides,
     modules: results,
+    subEndpoints,
     checklist,
   };
 
@@ -1111,6 +1352,7 @@ async function updateEndpointChecklistItem(projectDoc, itemId, { reviewStatus, r
 module.exports = {
   MODULE_NAME_TO_IDENTIFIER,
   getOcpi221SpecMatrix,
+  getOcpi221SubEndpoints,
   checkEndpointMatrix,
   inspectOcpiProbeResponse,
   updateEndpointChecklistItem,
