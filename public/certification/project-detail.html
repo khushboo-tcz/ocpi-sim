@@ -415,7 +415,12 @@
       }, null, 2);
 
       openDetailModal(`${ex.testCaseId} · ${ex.status}`, `
-        <p>${CertAPI.badge(ex.status)} ${CertAPI.badge(ex.severity)} <span class="muted">Run #${ex.runNumber} · ${ex.durationMs ?? "—"}ms · ${CertAPI.fmtDate(ex.executedAt)}${schemaRef ? ` · Schema: <code class="mono">${CertAPI.esc(schemaRef)}</code>` : ""}</span></p>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+          <p style="margin:0">${CertAPI.badge(ex.status)} ${CertAPI.badge(ex.severity)} <span class="muted">Run #${ex.runNumber} · ${ex.durationMs ?? "—"}ms · ${CertAPI.fmtDate(ex.executedAt)}${schemaRef ? ` · Schema: <code class="mono">${CertAPI.esc(schemaRef)}</code>` : ""}</span></p>
+          ${ex.status === "WARNING" && CertAPI.hasPerm("tests:execute")
+            ? `<button type="button" class="btn btn-primary btn-sm" onclick="ignoreWarningAndPass('${ex.testCaseId}')">✓ Ignore Warning &amp; Mark PASS</button>`
+            : ""}
+        </div>
         <h4>Validation Checks</h4>
         <table><thead><tr><th>Rule</th><th>Status</th><th>Details</th></tr></thead><tbody>
         ${(ex.validationResults || []).map(v => `<tr><td>${CertAPI.esc(v.rule)}</td><td>${CertAPI.badge(v.status)}</td><td>${CertAPI.esc(v.message)}</td></tr>`).join("")}
@@ -468,6 +473,27 @@
           const pre = document.getElementById("dbgSchemaPre");
           if (pre) pre.textContent = `// Could not load schema "${schemaRef}": ${err.message}`;
         }
+      }
+    };
+
+    window.ignoreWarningAndPass = async (tcId) => {
+      const reason = prompt(`Ignore warning(s) on ${tcId} and mark as PASS?\n\nOptional reason / approval note:`, "Warning accepted as non-blocking; core OCPI 2.2.1 checks passed.");
+      if (reason === null) return;
+      try {
+        await CertAPI.request(`/projects/${projectId}/executions/manual`, {
+          method: "POST",
+          body: JSON.stringify({
+            testCaseId: tcId,
+            status: "PASS",
+            actualSummary: `PASS (Warning accepted/ignored)`,
+            remarks: reason || "Warning ignored and confirmed as PASS.",
+          }),
+        });
+        document.getElementById("detailModal").classList.remove("open");
+        CertAPI.toast(`${tcId} confirmed as PASS (evidence preserved).`, "success");
+        await loadProject();
+      } catch (err) {
+        CertAPI.toast(err.message, "error");
       }
     };
 

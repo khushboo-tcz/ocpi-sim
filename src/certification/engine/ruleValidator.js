@@ -272,10 +272,7 @@ function evaluateTestResult(testCase, httpResult, extraChecks = []) {
       : body.data?.version
       ? [body.data.version]
       : [];
-    if (
-      (mod === "versions" || testCase.testCaseId === "TRN-ALL-001" || testCase.testCaseId === "TRN-ALL-008" || testCase.testCaseId === "TRN-ALL-013") &&
-      advertisedVersions.includes("2.2")
-    ) {
+    if (mod === "versions" && advertisedVersions.includes("2.2")) {
       const msg =
         'OCPI version "2.2" is DEPRECATED (allowed for backward compatibility, do not use — use "2.2.1" instead).';
       validationResults.push({
@@ -290,10 +287,7 @@ function evaluateTestResult(testCase, httpResult, extraChecks = []) {
     }
 
     // 5c. Warn when an advertised version string does not match the version inside its own URL
-    if (
-      (mod === "versions" || testCase.testCaseId === "TRN-ALL-001" || testCase.testCaseId === "TRN-ALL-008" || testCase.testCaseId === "TRN-ALL-013") &&
-      versionEntries.length > 0
-    ) {
+    if (mod === "versions" && versionEntries.length > 0) {
       for (const [idx, entry] of versionEntries.entries()) {
         const ver = entry?.version ? String(entry.version).trim() : "";
         const urlStr = entry?.url ? String(entry.url).trim() : "";

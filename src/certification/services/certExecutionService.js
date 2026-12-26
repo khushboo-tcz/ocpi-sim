@@ -1016,11 +1016,27 @@ async function recordManualResult({
   }).lean();
   if (!tc) throw new Error(`Test case "${testCaseId}" not found in catalogue.`);
 
-  const runNumber = await getNextRunNumber(projectDoc._id, tc.testCaseId);
+  const prevExec = await CertExecution.findOne({ projectId: projectDoc._id, testCaseId: tc.testCaseId })
+    .sort({ executedAt: -1 })
+    .lean();
+  const runNumber = (prevExec?.runNumber || 0) + 1;
   const cleanStatus = ["PASS", "FAIL", "WARNING", "BLOCKED", "NOT_APPLICABLE", "NOT_EXECUTED"].includes(status)
     ? status
     : "NOT_EXECUTED";
   const isBreaking = cleanStatus === "FAIL" && (tc.isBreakingIfFailed || tc.priority === "P0");
+
+  // Preserve previous automated request/response/validation evidence on manual override
+  // (still creates a NEW immutable CertExecution document so history is never overwritten)
+  const carriedValidation = Array.isArray(prevExec?.validationResults)
+    ? [...prevExec.validationResults]
+    : [];
+  carriedValidation.push({
+    rule: "Manual Verification / Override",
+    status: cleanStatus === "FAIL" ? "FAIL" : cleanStatus === "WARNING" ? "WARN" : cleanStatus === "PASS" ? "PASS" : "INFO",
+    expected: cleanStatus,
+    actual: actualSummary || cleanStatus,
+    message: `Marked ${cleanStatus} by ${user?.displayName || user?.username || "Engineer"}${remarks ? ` — ${remarks}` : ""}`,
+  });
 
   const exec = await CertExecution.create({
     executionId: generateExecutionId(),
@@ -1033,6 +1049,10 @@ async function recordManualResult({
     module: tc.module,
     role: projectDoc.ocpiConfig.role,
     executionMode: tc.executionType === "AUTOMATED" ? "SEMI_AUTOMATED" : tc.executionType,
+    request: prevExec?.request || { method: "", url: "", headers: {}, body: null },
+    response: prevExec?.response || { httpStatus: null, ocpiStatus: null, ocpiStatusMessage: null, headers: {}, body: null },
+    durationMs: prevExec?.durationMs ?? null,
+    validationResults: carriedValidation,
     expectedSummary: tc.expectedResult || "",
     actualSummary: actualSummary || `Manually marked as ${cleanStatus}`,
     status: cleanStatus,
