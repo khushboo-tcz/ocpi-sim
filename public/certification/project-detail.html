@@ -191,9 +191,56 @@
         loadProject();
       });
 
-      // 3. Connectivity Tab
+      // 3. Connectivity Tab (+ OCPI 2.2.1 Endpoint & HTTP Method Pre-Check Matrix)
       const lc = p.lastConnectivityCheck || {};
+      const em = p.lastEndpointMatrix || null;
+      const methodBadge = (mObj) => {
+        if (!mObj || mObj.spec === "NA") return `<span class="muted" style="font-size:11px" title="${CertAPI.esc(mObj?.desc || "n/a")}">n/a</span>`;
+        const st = mObj.status || "ADVERTISED_NOT_PROBED";
+        let cls = "b-info";
+        let text = mObj.spec;
+        if (st === "EXISTS" || st === "EXISTS_ALLOW_HEADER") { cls = "b-pass"; text = `✓ ${mObj.httpStatus ?? "OK"}`; }
+        else if (st === "MISSING_IN_DETAILS" || st === "NOT_FOUND" || st === "METHOD_NOT_ALLOWED" || st === "UNREACHABLE") { cls = "b-fail"; text = st === "MISSING_IN_DETAILS" ? "MISSING" : mObj.httpStatus ? `✗ ${mObj.httpStatus}` : "✗"; }
+        else { cls = "b-neutral"; text = mObj.spec === "REQ" ? "REQ · Adv." : "OPT · Adv."; }
+        return `<span class="badge ${cls}" title="${CertAPI.esc(`${st}: ${mObj.desc || ""}`)}" style="font-size:10.5px">${CertAPI.esc(text)}</span>`;
+      };
+
       document.getElementById("tab-connectivity").innerHTML = `
+        <div class="card" style="border-left:4px solid var(--accent)">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">OCPI 2.2.1 Endpoint &amp; HTTP Method Availability (Level 1 Pre-Check)</h3>
+              <div class="muted" style="font-size:11.5px">Discovers exact URLs from <code class="mono">/versions</code> → <code class="mono">version_details</code> and checks required modules &amp; HTTP methods safely (never sends destructive POST/PUT/DELETE mutations).</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer"><input type="checkbox" id="emProbeToggle" checked style="width:14px;height:14px" /> Safe GET/OPTIONS probes</label>
+              ${CertAPI.hasPerm("connectivity:run") ? `<button type="button" class="btn btn-primary btn-sm" onclick="runEndpointMatrixCheck()">Check Endpoint Matrix</button>` : ""}
+            </div>
+          </div>
+          ${em ? `
+            <p style="margin:0 0 10px;font-size:12px">
+              <strong>Level 1 Core Modules:</strong> <span class="badge ${em.summary?.level1Missing ? "b-fail" : "b-pass"}">${em.summary?.level1Available ?? 0}/${em.summary?.level1Required ?? 0} available</span>
+              · <span class="muted">Advertised: ${em.summary?.advertisedCount ?? 0}/${em.summary?.totalModules ?? 0} · Checked: ${CertAPI.fmtDate(em.checkedAt)}</span>
+              ${em.versionDetailsUrl ? `<br><span class="muted">Version Details URL:</span> <code class="mono">${CertAPI.esc(em.versionDetailsUrl)}</code>` : ""}
+            </p>
+            <div class="table-wrap"><table><thead><tr><th>Module</th><th>Level</th><th>Role</th><th>GET</th><th>POST</th><th>PUT</th><th>PATCH</th><th>DELETE</th><th>Discovered URL</th></tr></thead><tbody>
+              ${(em.modules || []).map(mod => `
+                <tr>
+                  <td><strong>${CertAPI.esc(mod.label)}</strong></td>
+                  <td><span class="badge ${mod.level === "LEVEL_1" ? "b-info" : "b-neutral"}">${CertAPI.esc(mod.level.replace("_", " "))}</span></td>
+                  <td>${mod.advertised ? (mod.roleMatch ? CertAPI.badge(mod.advertisedRole || mod.expectedRole) : `<span class="badge b-fail" title="Expected ${CertAPI.esc(mod.expectedRole)}">${CertAPI.esc(mod.advertisedRole)} ≠ ${CertAPI.esc(mod.expectedRole)}</span>`) : `<span class="badge b-fail">MISSING</span>`}</td>
+                  <td>${methodBadge(mod.methods?.GET)}</td>
+                  <td>${methodBadge(mod.methods?.POST)}</td>
+                  <td>${methodBadge(mod.methods?.PUT)}</td>
+                  <td>${methodBadge(mod.methods?.PATCH)}</td>
+                  <td>${methodBadge(mod.methods?.DELETE)}</td>
+                  <td class="mono" style="font-size:11px;max-width:260px;overflow-wrap:anywhere">${mod.url ? CertAPI.esc(mod.url) : `<span class="muted">Not advertised</span>`}</td>
+                </tr>`).join("")}
+            </tbody></table></div>
+            <div class="muted" style="font-size:11px;margin-top:8px">Hover any method badge to read its official OCPI 2.2.1 description. Write methods (POST/PUT/PATCH/DELETE) are marked <strong>Adv.</strong> (advertised) without mutating live data — they are executed individually inside the Test Cases tab.</div>
+          ` : `<div class="empty">Click <strong>Check Endpoint Matrix</strong> to verify all OCPI 2.2.1 modules &amp; HTTP methods before running test cases.</div>`}
+        </div>
+
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">10-Point OCPI Connectivity Preflight</h3>
@@ -384,6 +431,26 @@
       `;
     }
 
+    window.runEndpointMatrixCheck = async () => {
+      const runProbes = Boolean(document.getElementById("emProbeToggle")?.checked);
+      try {
+        CertAPI.toast("Discovering endpoints & checking OCPI 2.2.1 method matrix…");
+        const res = await CertAPI.request(`/projects/${projectId}/endpoint-matrix`, {
+          method: "POST",
+          body: JSON.stringify({ runProbes }),
+        });
+        const s = res.endpointMatrix?.summary || {};
+        CertAPI.toast(
+          `Endpoint matrix updated: ${s.level1Available ?? 0}/${s.level1Required ?? 0} Level 1 modules available`,
+          s.level1Missing ? "error" : "success"
+        );
+        await loadProject();
+        document.querySelector('[data-tab="connectivity"]').click();
+      } catch (err) {
+        CertAPI.toast(err.message, "error");
+      }
+    };
+
     window.toggleTcVerify = async (id, current) => {
       const next = current === "CONFIRMED" ? "PENDING" : "CONFIRMED";
       try {
@@ -453,7 +520,14 @@
       const m = currentData.matrix.find(x => x.latestExecution?.executionId === executionId);
       if (!m) return;
       const ex = m.latestExecution;
-      const schemaRef = m.testCase?.schemaRef || null;
+      const tc = m.testCase || ex.testCaseSnapshot || {};
+      const tcTitle = tc.title || ex.testCaseSnapshot?.title || "";
+      const tcObjective = tc.objective || ex.testCaseSnapshot?.objective || "";
+      const tcEndpoint = tc.endpointSpec || "";
+      const tcExpected = tc.expectedResult || ex.expectedSummary || "";
+      const tcSpec = tc.specReference || ex.testCaseSnapshot?.specReference || "";
+      const tcInput = tc.testInput || "";
+      const schemaRef = tc.schemaRef || null;
       const respBodyJson = JSON.stringify(ex.response?.body ?? null, null, 2);
       const reqJson = JSON.stringify(ex.request ?? null, null, 2);
       const respHeadersJson = JSON.stringify({
@@ -463,7 +537,17 @@
         headers: ex.response?.headers ?? {},
       }, null, 2);
 
-      openDetailModal(`${ex.testCaseId} · ${ex.status}`, `
+      openDetailModal(`${ex.testCaseId}${tcTitle ? ` — ${tcTitle}` : ""} · ${ex.status}`, `
+        <div class="card" style="margin:0 0 12px;padding:12px 14px;background:var(--surface-alt);border-left:4px solid var(--accent)">
+          <div style="font-size:14px;font-weight:700;color:var(--text);margin-bottom:4px">${CertAPI.esc(tcTitle || ex.testCaseId)}</div>
+          ${tcObjective ? `<div style="font-size:12.5px;color:var(--text);margin-bottom:6px">${CertAPI.esc(tcObjective)}</div>` : ""}
+          <div class="muted" style="font-size:11.5px;display:flex;flex-wrap:wrap;gap:12px">
+            ${tcEndpoint ? `<span><strong>Endpoint:</strong> <code class="mono">${CertAPI.esc(tcEndpoint)}</code></span>` : ""}
+            ${tcInput ? `<span><strong>Input:</strong> ${CertAPI.esc(tcInput)}</span>` : ""}
+            ${tcExpected ? `<span><strong>Expected:</strong> ${CertAPI.esc(tcExpected)}</span>` : ""}
+            ${tcSpec ? `<span><strong>Spec:</strong> ${CertAPI.esc(tcSpec)}</span>` : ""}
+          </div>
+        </div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <p style="margin:0">${CertAPI.badge(ex.status)} ${CertAPI.badge(ex.severity)} <span class="muted">Run #${ex.runNumber} · ${ex.durationMs ?? "—"}ms · ${CertAPI.fmtDate(ex.executedAt)}${schemaRef ? ` · Schema: <code class="mono">${CertAPI.esc(schemaRef)}</code>` : ""}</span></p>
           ${CertAPI.hasPerm("tests:execute") ? `<div style="display:flex;gap:6px;flex-wrap:wrap">

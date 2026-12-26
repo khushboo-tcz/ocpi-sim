@@ -139,6 +139,10 @@ const certProjectSchema = new mongoose.Schema(
       summary: { type: String, default: "" },
       checks: { type: [mongoose.Schema.Types.Mixed], default: [] },
     },
+    lastEndpointMatrix: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     latestScore: {
       compliancePct: { type: Number, default: 0 },
       executionCoveragePct: { type: Number, default: 0 },

@@ -30,6 +30,7 @@ const {
   sanitizeProjectForResponse,
 } = require("../services/certProjectService");
 const { runConnectivityCheck } = require("../services/certConnectivityService");
+const { checkEndpointMatrix } = require("../services/certEndpointMatrixService");
 const {
   listCatalogue,
   seedCatalogueFromJson,
@@ -355,6 +356,29 @@ router.delete("/projects/:id", requireCertPermission("projects:delete"), async (
 });
 
 /* -------------------- Connectivity Preflight -------------------- */
+router.post("/projects/:id/endpoint-matrix", requireCertPermission("connectivity:run"), async (req, res) => {
+  try {
+    const doc = await getProjectDocForUser(req.params.id, req.certUser);
+    if (!doc) return res.status(404).json({ success: false, error: "Project not found or access denied." });
+    const runProbes = req.body?.runProbes !== false;
+    const matrix = await checkEndpointMatrix(doc, { runProbes });
+    await recordCertAudit({
+      user: req.certUser,
+      projectId: doc._id,
+      category: "CONNECTIVITY",
+      action: "CHECK_ENDPOINT_MATRIX",
+      summary: `Checked OCPI ${matrix.version} endpoint & method matrix for ${doc.assessmentId} (${matrix.summary.level1Available}/${matrix.summary.level1Required} Level 1 modules available)`,
+      targetType: "CertProject",
+      targetId: doc._id,
+      metadata: { runProbes, summary: matrix.summary },
+      req,
+    });
+    return res.json({ success: true, endpointMatrix: matrix, project: sanitizeProjectForResponse(doc) });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.post("/projects/:id/connectivity", requireCertPermission("connectivity:run"), async (req, res) => {
   try {
     const doc = await getProjectDocForUser(req.params.id, req.certUser);
