@@ -27,6 +27,7 @@
           <button class="tab-btn active" data-tab="overview">Overview</button>
           <button class="tab-btn" data-tab="config">Client Configuration</button>
           <button class="tab-btn" data-tab="connectivity">Connectivity</button>
+          <button class="tab-btn" data-tab="precheck">Endpoint Pre-Check</button>
           <button class="tab-btn" data-tab="testcases">Test Cases</button>
           <button class="tab-btn" data-tab="results">Execution Results</button>
           <button class="tab-btn" data-tab="issues">Issues &amp; RCA</button>
@@ -37,6 +38,7 @@
         <div class="tab-panel active" id="tab-overview"></div>
         <div class="tab-panel" id="tab-config"></div>
         <div class="tab-panel" id="tab-connectivity"></div>
+        <div class="tab-panel" id="tab-precheck"></div>
         <div class="tab-panel" id="tab-testcases"></div>
         <div class="tab-panel" id="tab-results"></div>
         <div class="tab-panel" id="tab-issues"></div>
@@ -191,56 +193,22 @@
         loadProject();
       });
 
-      // 3. Connectivity Tab (+ OCPI 2.2.1 Endpoint & HTTP Method Pre-Check Matrix)
+      // 3. Connectivity Tab (10-Point Preflight + Discovered Endpoints)
       const lc = p.lastConnectivityCheck || {};
       const em = p.lastEndpointMatrix || null;
-      const methodBadge = (mObj) => {
-        if (!mObj || mObj.spec === "NA") return `<span class="muted" style="font-size:11px" title="${CertAPI.esc(mObj?.desc || "n/a")}">n/a</span>`;
-        const st = mObj.status || "ADVERTISED_NOT_PROBED";
-        let cls = "b-info";
-        let text = mObj.spec;
-        if (st === "EXISTS" || st === "EXISTS_ALLOW_HEADER") { cls = "b-pass"; text = `✓ ${mObj.httpStatus ?? "OK"}`; }
-        else if (st === "MISSING_IN_DETAILS" || st === "NOT_FOUND" || st === "METHOD_NOT_ALLOWED" || st === "UNREACHABLE") { cls = "b-fail"; text = st === "MISSING_IN_DETAILS" ? "MISSING" : mObj.httpStatus ? `✗ ${mObj.httpStatus}` : "✗"; }
-        else { cls = "b-neutral"; text = mObj.spec === "REQ" ? "REQ · Adv." : "OPT · Adv."; }
-        return `<span class="badge ${cls}" title="${CertAPI.esc(`${st}: ${mObj.desc || ""}`)}" style="font-size:10.5px">${CertAPI.esc(text)}</span>`;
-      };
+      const emChecklist = Array.isArray(em?.checklist) ? em.checklist : [];
+      const emOverrides = em?.overrides || {};
+      const emErr200 = em?.summary?.http200WithOcpiError ?? 0;
+      const emBadEnv = em?.summary?.invalidEnvelopeCount ?? 0;
 
       document.getElementById("tab-connectivity").innerHTML = `
-        <div class="card" style="border-left:4px solid var(--accent)">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">OCPI 2.2.1 Endpoint &amp; HTTP Method Availability (Level 1 Pre-Check)</h3>
-              <div class="muted" style="font-size:11.5px">Discovers exact URLs from <code class="mono">/versions</code> → <code class="mono">version_details</code> and checks required modules &amp; HTTP methods safely (never sends destructive POST/PUT/DELETE mutations).</div>
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer"><input type="checkbox" id="emProbeToggle" checked style="width:14px;height:14px" /> Safe GET/OPTIONS probes</label>
-              ${CertAPI.hasPerm("connectivity:run") ? `<button type="button" class="btn btn-primary btn-sm" onclick="runEndpointMatrixCheck()">Check Endpoint Matrix</button>` : ""}
-            </div>
+        <div class="card" style="padding:12px 16px;border-left:4px solid var(--accent);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <div style="font-size:12.5px">
+            <strong>Endpoint &amp; HTTP Method Pre-Check moved to its own tab</strong>
+            <div class="muted" style="font-size:11.5px">Check module/method availability, catch HTTP 200 OCPI errors, declare <em>Must Have</em> requirements (e.g. <code>PATCH</code>), or mark unavailable modules' test cases as N/A — separate from the 161 test catalogue.</div>
           </div>
-          ${em ? `
-            <p style="margin:0 0 10px;font-size:12px">
-              <strong>Level 1 Core Modules:</strong> <span class="badge ${em.summary?.level1Missing ? "b-fail" : "b-pass"}">${em.summary?.level1Available ?? 0}/${em.summary?.level1Required ?? 0} available</span>
-              · <span class="muted">Advertised: ${em.summary?.advertisedCount ?? 0}/${em.summary?.totalModules ?? 0} · Checked: ${CertAPI.fmtDate(em.checkedAt)}</span>
-              ${em.versionDetailsUrl ? `<br><span class="muted">Version Details URL:</span> <code class="mono">${CertAPI.esc(em.versionDetailsUrl)}</code>` : ""}
-            </p>
-            <div class="table-wrap"><table><thead><tr><th>Module</th><th>Level</th><th>Role</th><th>GET</th><th>POST</th><th>PUT</th><th>PATCH</th><th>DELETE</th><th>Discovered URL</th></tr></thead><tbody>
-              ${(em.modules || []).map(mod => `
-                <tr>
-                  <td><strong>${CertAPI.esc(mod.label)}</strong></td>
-                  <td><span class="badge ${mod.level === "LEVEL_1" ? "b-info" : "b-neutral"}">${CertAPI.esc(mod.level.replace("_", " "))}</span></td>
-                  <td>${mod.advertised ? (mod.roleMatch ? CertAPI.badge(mod.advertisedRole || mod.expectedRole) : `<span class="badge b-fail" title="Expected ${CertAPI.esc(mod.expectedRole)}">${CertAPI.esc(mod.advertisedRole)} ≠ ${CertAPI.esc(mod.expectedRole)}</span>`) : `<span class="badge b-fail">MISSING</span>`}</td>
-                  <td>${methodBadge(mod.methods?.GET)}</td>
-                  <td>${methodBadge(mod.methods?.POST)}</td>
-                  <td>${methodBadge(mod.methods?.PUT)}</td>
-                  <td>${methodBadge(mod.methods?.PATCH)}</td>
-                  <td>${methodBadge(mod.methods?.DELETE)}</td>
-                  <td class="mono" style="font-size:11px;max-width:260px;overflow-wrap:anywhere">${mod.url ? CertAPI.esc(mod.url) : `<span class="muted">Not advertised</span>`}</td>
-                </tr>`).join("")}
-            </tbody></table></div>
-            <div class="muted" style="font-size:11px;margin-top:8px">Hover any method badge to read its official OCPI 2.2.1 description. Write methods (POST/PUT/PATCH/DELETE) are marked <strong>Adv.</strong> (advertised) without mutating live data — they are executed individually inside the Test Cases tab.</div>
-          ` : `<div class="empty">Click <strong>Check Endpoint Matrix</strong> to verify all OCPI 2.2.1 modules &amp; HTTP methods before running test cases.</div>`}
+          <button type="button" class="btn btn-primary btn-sm" onclick="document.querySelector('[data-tab=&quot;precheck&quot;]').click()">Open Endpoint Pre-Check →</button>
         </div>
-
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">10-Point OCPI Connectivity Preflight</h3>
@@ -259,6 +227,288 @@
             : `<div class="empty">No endpoints discovered yet.</div>`}
         </div>
       `;
+
+      // 3b. Dedicated Endpoint Pre-Check Tab (Matrix + Must-Have / Not Available Overrides + Impacted Tests + Checklist)
+      const modNameToId = {
+        "Versions": "versions",
+        "Credentials": "credentials",
+        "Locations": "locations",
+        "Tariffs": "tariffs",
+        "Tokens": "tokens",
+        "Sessions": "sessions",
+        "CDRs": "cdrs",
+        "Commands": "commands",
+        "Charging Profiles": "chargingprofiles",
+        "Hub Client Info": "hubclientinfo",
+      };
+      const getImpactedCases = (modId, verb = "ALL") => data.matrix.filter(m => {
+        if (modNameToId[m.testCase.module] !== modId) return false;
+        if (verb === "ALL") return true;
+        if (String(m.testCase.httpMethod || "").toUpperCase() === verb) return true;
+        return new RegExp(`\\b${verb}\\b`, "i").test(String(m.testCase.endpointSpec || ""));
+      });
+
+      const methodBadge = (modId, verb, mObj) => {
+        if (!mObj || mObj.spec === "NA") return `<span class="muted" style="font-size:11px" title="${CertAPI.esc(mObj?.desc || "n/a")}">n/a</span>`;
+        const ovKey = `${modId}.${verb}`;
+        const ov = emOverrides[ovKey] || null;
+        const st = mObj.status || "ADVERTISED_NOT_PROBED";
+        let cls = "b-info";
+        let text = mObj.spec;
+        if (ov?.state === "NOT_AVAILABLE") {
+          cls = "b-neutral";
+          text = `⊘ N/A (client)`;
+        } else if (st === "EXISTS" || st === "EXISTS_ALLOW_HEADER" || st === "EXISTS_NOT_FOUND_OK") {
+          cls = "b-pass";
+          text = st === "EXISTS_NOT_FOUND_OK"
+            ? `✓ ${mObj.httpStatus} · OCPI ${mObj.ocpiStatus}`
+            : mObj.httpStatus ? `✓ ${mObj.httpStatus} · ${mObj.ocpiStatus ?? "OK"}` : "✓ OK";
+        } else if (st === "HTTP_200_OCPI_ERROR") {
+          cls = "b-fail";
+          text = `⚠ 200 · OCPI ${mObj.ocpiStatus ?? "ERR"}`;
+        } else if (st === "HTTP_200_INVALID_ENVELOPE" || st === "HTTP_200_MISSING_DATA") {
+          cls = "b-fail";
+          text = `✗ ${mObj.httpStatus ?? 200} · No Env`;
+        } else if (st === "HTTP_200_MISSING_TIMESTAMP" || st === "NOT_FOUND_NO_ENVELOPE") {
+          cls = "b-warn";
+          text = st === "NOT_FOUND_NO_ENVELOPE" ? `⚠ ${mObj.httpStatus} · No Env` : `⚠ 200 · No TS`;
+        } else if (st === "MISSING_IN_DETAILS" || st === "NOT_FOUND" || st === "METHOD_NOT_ALLOWED" || st === "AUTH_ERROR" || st === "SERVER_ERROR" || st === "UNREACHABLE" || st === "UNEXPECTED_HTTP") {
+          cls = "b-fail";
+          text = st === "MISSING_IN_DETAILS" ? "MISSING" : mObj.httpStatus ? `✗ ${mObj.httpStatus}` : "✗";
+        } else {
+          cls = ov?.state === "MUST_HAVE" ? "b-warn" : "b-neutral";
+          text = ov?.state === "MUST_HAVE" ? `★ Must Have` : (mObj.spec === "REQ" ? "REQ · Adv." : "OPT · Adv.");
+        }
+        const tip = [
+          st,
+          ov?.state ? `Override: ${ov.state}${ov.note ? ` (${ov.note})` : ""}` : "",
+          mObj.ocpiStatus !== null && mObj.ocpiStatus !== undefined ? `OCPI status_code: ${mObj.ocpiStatus}${mObj.ocpiStatusMessage ? ` (${mObj.ocpiStatusMessage})` : ""}` : "",
+          mObj.desc || "",
+        ].filter(Boolean).join(" — ");
+        const canOv = CertAPI.hasPerm("connectivity:run");
+        const ovSelect = canOv ? `<select onchange="setEndpointOverride('${CertAPI.esc(modId)}','${verb}',this.value)" style="margin-top:3px;width:auto;min-width:74px;padding:1px 3px;font-size:10px;border-color:${ov?.state === "MUST_HAVE" ? "var(--warn)" : ov?.state === "NOT_AVAILABLE" ? "var(--text-muted)" : "var(--border)"}" title="Set client prerequisite or mark unavailable">
+          <option value="AUTO" ${!ov ? "selected" : ""}>Auto</option>
+          <option value="MUST_HAVE" ${ov?.state === "MUST_HAVE" ? "selected" : ""}>★ Must Have</option>
+          <option value="NOT_AVAILABLE" ${ov?.state === "NOT_AVAILABLE" ? "selected" : ""}>⊘ Not Avail.</option>
+        </select>` : "";
+        return `<div style="display:flex;flex-direction:column;align-items:flex-start"><span class="badge ${cls}" title="${CertAPI.esc(tip)}" style="font-size:10.5px;white-space:nowrap">${CertAPI.esc(text)}</span>${ovSelect}</div>`;
+      };
+
+      // Build actionable Prerequisites & Gaps list (Must-Have gaps + Not Available + HTTP 200 OCPI errors)
+      const gapItems = [];
+      for (const [key, ov] of Object.entries(emOverrides)) {
+        const [modId, verb] = key.split(".");
+        const impacted = getImpactedCases(modId, verb);
+        const modEntry = (em?.modules || []).find(r => r.identifier === modId);
+        const mRes = verb === "ALL" ? null : modEntry?.methods?.[verb];
+        const confirmed = verb === "ALL"
+          ? Boolean(modEntry?.advertised)
+          : Boolean(mRes && ["EXISTS", "EXISTS_ALLOW_HEADER", "EXISTS_NOT_FOUND_OK"].includes(mRes.status));
+        if (ov?.state === "MUST_HAVE" && !confirmed) {
+          gapItems.push({
+            kind: "MUST_HAVE",
+            modId,
+            verb,
+            label: `${modId}${verb !== "ALL" ? ` ${verb}` : ""}`,
+            badge: "b-warn",
+            tag: "★ Must Have Gap",
+            detail: ov.note || `Required before testing — current status: ${mRes?.status || "not confirmed yet"}.`,
+            impacted,
+          });
+        } else if (ov?.state === "NOT_AVAILABLE") {
+          gapItems.push({
+            kind: "NOT_AVAILABLE",
+            modId,
+            verb,
+            label: `${modId}${verb !== "ALL" ? ` ${verb}` : ""}`,
+            badge: "b-neutral",
+            tag: "⊘ Marked N/A",
+            detail: ov.note || "Marked not available / not implemented by client.",
+            impacted,
+          });
+        }
+      }
+      for (const mod of em?.modules || []) {
+        if (!mod.advertised && !emOverrides[`${mod.identifier}.ALL`]) {
+          gapItems.push({
+            kind: "MISSING_MODULE",
+            modId: mod.identifier,
+            verb: "ALL",
+            label: `${mod.label}`,
+            badge: mod.level === "LEVEL_1" ? "b-fail" : "b-info",
+            tag: mod.level === "LEVEL_1" ? "MISSING (L1)" : "Not Advertised (L3)",
+            detail: "Not advertised in partner version_details.",
+            impacted: getImpactedCases(mod.identifier, "ALL"),
+          });
+        }
+        for (const v of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+          const mr = mod.methods?.[v];
+          if (mr?.status === "HTTP_200_OCPI_ERROR") {
+            gapItems.push({
+              kind: "HTTP_200_ERROR",
+              modId: mod.identifier,
+              verb: v,
+              label: `${mod.identifier} ${v}`,
+              badge: "b-fail",
+              tag: `⚠ HTTP 200 · OCPI ${mr.ocpiStatus}`,
+              detail: mr.errorReason || `HTTP 200 returned OCPI error ${mr.ocpiStatus}.`,
+              impacted: getImpactedCases(mod.identifier, v),
+            });
+          }
+        }
+      }
+      window.__latestClientGaps = gapItems;
+
+      document.getElementById("tab-precheck").innerHTML = `
+        <div class="card" style="border-left:4px solid var(--accent)">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">OCPI 2.2.1 Endpoint &amp; HTTP Method Availability (Level 1 Pre-Check)</h3>
+              <div class="muted" style="font-size:11.5px">Separate from the 161 conformance test cases. Verify endpoints, catch HTTP 200 OCPI errors, set <strong>★ Must Have</strong> prerequisites (e.g. <code>tokens.PATCH</code>), or mark unavailable endpoints so impacted tests can be marked <code>NOT_APPLICABLE</code> for this client only.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer"><input type="checkbox" id="emProbeToggle" checked style="width:14px;height:14px" /> Safe GET/OPTIONS probes</label>
+              ${CertAPI.hasPerm("connectivity:run") ? `<button type="button" class="btn btn-primary btn-sm" onclick="runEndpointMatrixCheck()">Check Endpoint Matrix</button>` : ""}
+            </div>
+          </div>
+          ${em ? `
+            <p style="margin:0 0 10px;font-size:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+              <span><strong>Level 1 Core Modules:</strong> <span class="badge ${em.summary?.level1Missing ? "b-fail" : "b-pass"}">${em.summary?.level1Available ?? 0}/${em.summary?.level1Required ?? 0} available</span></span>
+              ${emErr200 > 0 ? `<span class="badge b-fail">⚠ ${emErr200} HTTP 200 with OCPI error</span>` : `<span class="badge b-pass">0 HTTP 200 OCPI errors</span>`}
+              ${emBadEnv > 0 ? `<span class="badge b-fail">${emBadEnv} invalid envelope</span>` : ""}
+              ${(em.summary?.mustHaveGaps ?? 0) > 0 ? `<span class="badge b-warn">★ ${em.summary.mustHaveGaps} Must-Have gap(s)</span>` : ""}
+              ${(em.summary?.markedNotAvailable ?? 0) > 0 ? `<span class="badge b-neutral">⊘ ${em.summary.markedNotAvailable} marked N/A</span>` : ""}
+              <span class="muted">Advertised: ${em.summary?.advertisedCount ?? 0}/${em.summary?.totalModules ?? 0} · Checked: ${em.checkedAt ? CertAPI.fmtDate(em.checkedAt) : "Not probed yet"}</span>
+            </p>
+            ${em.versionDetailsUrl ? `<p style="margin:0 0 10px;font-size:11.5px"><span class="muted">Version Details URL:</span> <code class="mono">${CertAPI.esc(em.versionDetailsUrl)}</code></p>` : ""}
+            <div class="table-wrap"><table><thead><tr><th>Module</th><th>Level</th><th>Role</th><th>GET</th><th>POST</th><th>PUT</th><th>PATCH</th><th>DELETE</th><th>Discovered URL</th></tr></thead><tbody>
+              ${(em.modules || []).map(mod => {
+                const modOv = emOverrides[`${mod.identifier}.ALL`];
+                const canOv = CertAPI.hasPerm("connectivity:run");
+                const modImpacted = getImpactedCases(mod.identifier, "ALL").length;
+                return `
+                <tr>
+                  <td>
+                    <strong>${CertAPI.esc(mod.label)}</strong>
+                    <div class="muted" style="font-size:10.5px">${modImpacted} test case(s)</div>
+                    ${canOv ? `<select onchange="setEndpointOverride('${CertAPI.esc(mod.identifier)}','ALL',this.value)" style="margin-top:3px;width:auto;padding:1px 4px;font-size:10px" title="Module-level prerequisite / availability">
+                      <option value="AUTO" ${!modOv ? "selected" : ""}>Module: Auto</option>
+                      <option value="MUST_HAVE" ${modOv?.state === "MUST_HAVE" ? "selected" : ""}>★ Module Must Have</option>
+                      <option value="NOT_AVAILABLE" ${modOv?.state === "NOT_AVAILABLE" ? "selected" : ""}>⊘ Module Not Avail.</option>
+                    </select>` : ""}
+                  </td>
+                  <td><span class="badge ${mod.level === "LEVEL_1" ? "b-info" : "b-neutral"}">${CertAPI.esc(mod.level.replace("_", " "))}</span></td>
+                  <td>${mod.advertised ? (mod.roleMatch ? CertAPI.badge(mod.advertisedRole || mod.expectedRole) : `<span class="badge b-fail" title="Expected ${CertAPI.esc(mod.expectedRole)}">${CertAPI.esc(mod.advertisedRole)} ≠ ${CertAPI.esc(mod.expectedRole)}</span>`) : `<span class="badge b-fail">MISSING</span>`}</td>
+                  <td>${methodBadge(mod.identifier, "GET", mod.methods?.GET)}</td>
+                  <td>${methodBadge(mod.identifier, "POST", mod.methods?.POST)}</td>
+                  <td>${methodBadge(mod.identifier, "PUT", mod.methods?.PUT)}</td>
+                  <td>${methodBadge(mod.identifier, "PATCH", mod.methods?.PATCH)}</td>
+                  <td>${methodBadge(mod.identifier, "DELETE", mod.methods?.DELETE)}</td>
+                  <td class="mono" style="font-size:11px;max-width:240px;overflow-wrap:anywhere">${mod.url ? CertAPI.esc(mod.url) : `<span class="muted">Not advertised</span>`}</td>
+                </tr>`;
+              }).join("")}
+            </tbody></table></div>
+            <div class="muted" style="font-size:11px;margin-top:8px">GET badges show <strong>HTTP · OCPI status_code</strong>. Use the compact dropdown under any method or module to declare <strong>★ Must Have</strong> (shows as a client prerequisite gap until confirmed working) or <strong>⊘ Not Avail.</strong> (lets you mark impacted test cases <code>NOT_APPLICABLE</code> for this project).</div>
+          ` : `<div class="empty">Click <strong>Check Endpoint Matrix</strong> to verify all OCPI 2.2.1 modules, HTTP methods &amp; HTTP 200 response bodies before running test cases.</div>`}
+        </div>
+
+        ${gapItems.length ? `
+        <div class="card" style="border-left:4px solid var(--warn)">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Client Prerequisites, Gaps &amp; Impacted Test Cases (${gapItems.length})</h3>
+              <div class="muted" style="font-size:11.5px">Share missing <strong>★ Must Have</strong> endpoints/methods with the client before testing, or mark unavailable endpoints' tests as <code>NOT_APPLICABLE</code> (does not modify the 161-case catalogue).</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="copyClientGaps()">Copy Client Gap List</button>
+          </div>
+          <div class="table-wrap"><table><thead><tr><th>Endpoint / Method</th><th>Status</th><th>Reason / Prerequisite</th><th>Impacted Test Cases</th><th>Action</th></tr></thead><tbody>
+            ${gapItems.map(g => {
+              const ids = g.impacted.map(x => x.testCase.testCaseId);
+              const pendingNa = g.impacted.filter(x => x.status !== "NOT_APPLICABLE").length;
+              return `<tr>
+                <td class="mono"><strong>${CertAPI.esc(g.label)}</strong></td>
+                <td><span class="badge ${g.badge}">${CertAPI.esc(g.tag)}</span></td>
+                <td style="font-size:12px">${CertAPI.esc(g.detail)}</td>
+                <td style="font-size:11px;max-width:260px">${ids.length ? `<strong>${ids.length}</strong>: <span class="mono">${CertAPI.esc(ids.slice(0, 6).join(", "))}${ids.length > 6 ? ` +${ids.length - 6} more` : ""}</span>` : `<span class="muted">None</span>`}</td>
+                <td style="white-space:nowrap">
+                  ${(g.kind === "NOT_AVAILABLE" || g.kind === "MISSING_MODULE") && pendingNa > 0 && CertAPI.hasPerm("tests:execute")
+                    ? `<button type="button" class="btn btn-secondary btn-sm" onclick="applyEndpointNa('${CertAPI.esc(g.modId)}','${CertAPI.esc(g.verb)}',${pendingNa})">Mark ${pendingNa} as N/A</button>`
+                    : pendingNa === 0 && ids.length > 0
+                      ? `<span class="badge b-neutral">All N/A</span>`
+                      : `<span class="muted">—</span>`}
+                </td>
+              </tr>`;
+            }).join("")}
+          </tbody></table></div>
+        </div>` : ""}
+
+        ${emChecklist.length ? `
+        <div class="card" style="border-left:4px solid ${em.summary?.checklistFail ? "var(--fail)" : "var(--pass)"}">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Endpoint Pre-Check Checklist Cases (${emChecklist.length})</h3>
+              <div class="muted" style="font-size:11.5px">Separate checklist validating discovery, role match, HTTP 200 body / hidden OCPI errors, and non-existent probe envelopes before full conformance execution.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span class="badge b-pass">PASS: ${em.summary?.checklistPass ?? 0}</span>
+              <span class="badge b-fail">FAIL: ${em.summary?.checklistFail ?? 0}</span>
+              <span class="badge b-warn">WARN: ${em.summary?.checklistWarn ?? 0}</span>
+              <span class="badge b-neutral">SKIP/INFO: ${em.summary?.checklistSkip ?? 0}</span>
+              <select id="emChkFilter" style="width:auto;padding:4px 8px;font-size:12px">
+                <option value="">All Cases</option>
+                <option value="FAIL">FAIL only</option>
+                <option value="WARN">WARN only</option>
+                <option value="HTTP_200_BODY">HTTP 200 Body Checks</option>
+                <option value="PASS">PASS only</option>
+                <option value="SKIP">Skipped / Info</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap" id="emChkTableWrap"></div>
+        </div>` : (em ? `<div class="card"><div class="empty">Re-click <strong>Check Endpoint Matrix</strong> to generate the separate HTTP 200 body &amp; endpoint checklist cases.</div></div>` : "")}
+      `;
+
+      // Render filterable Endpoint Pre-Check Checklist table
+      if (emChecklist.length) {
+        const renderEmChk = () => {
+          const flt = document.getElementById("emChkFilter")?.value || "";
+          const rows = emChecklist.filter(c => {
+            if (!flt) return true;
+            if (flt === "HTTP_200_BODY") return c.category === "HTTP_200_BODY" || c.category === "PROBE_404_CHECK";
+            if (flt === "SKIP") return c.status === "SKIP" || c.status === "INFO";
+            return c.status === flt;
+          });
+          const canReview = CertAPI.hasPerm("connectivity:run");
+          const wrap = document.getElementById("emChkTableWrap");
+          if (!wrap) return;
+          wrap.innerHTML = rows.length
+            ? `<table><thead><tr><th>Case ID</th><th>Check / Method</th><th>Status</th><th>Actual Response</th><th>Details</th><th>Sign-off</th></tr></thead><tbody>` +
+              rows.map(c => {
+                const stCls = c.status === "PASS" ? "b-pass" : c.status === "FAIL" ? "b-fail" : c.status === "WARN" ? "b-warn" : "b-neutral";
+                const rv = c.reviewStatus || "PENDING";
+                const rvCls = rv === "CONFIRMED" ? "b-pass" : rv === "ISSUE" ? "b-fail" : "b-neutral";
+                const rvLabel = rv === "CONFIRMED" ? "✓ OK" : rv === "ISSUE" ? "! Issue" : "○ Pending";
+                return `<tr>
+                  <td class="mono" style="white-space:nowrap"><strong>${CertAPI.esc(c.id)}</strong><div class="muted" style="font-size:10px">${CertAPI.esc(c.level.replace("_", " "))}</div></td>
+                  <td><strong>${CertAPI.esc(c.title)}</strong><div class="muted mono" style="font-size:10.5px">${CertAPI.esc(c.module)} · ${CertAPI.esc(c.method)}</div></td>
+                  <td><span class="badge ${stCls}">${CertAPI.esc(c.status)}</span></td>
+                  <td class="mono" style="font-size:11px;max-width:220px;overflow-wrap:anywhere">${CertAPI.esc(c.actual)}</td>
+                  <td style="font-size:11.5px;max-width:300px">
+                    ${CertAPI.esc(c.detail)}
+                    ${c.bodySnippet ? `<div style="margin-top:4px"><button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px;font-size:10.5px" onclick="viewPrecheckBody('${CertAPI.esc(c.id)}')">View Response</button></div>` : ""}
+                  </td>
+                  <td style="white-space:nowrap">
+                    ${canReview
+                      ? `<button type="button" class="badge ${rvCls}" style="border:1px solid var(--border);cursor:pointer" title="${CertAPI.esc(c.reviewedBy ? `${rv} by ${c.reviewedBy}` : "Click to cycle: Pending → OK → Issue")}" onclick="cyclePrecheckReview('${CertAPI.esc(c.id)}','${rv}')">${rvLabel}</button>`
+                      : `<span class="badge ${rvCls}">${rvLabel}</span>`}
+                  </td>
+                </tr>`;
+              }).join("") + `</tbody></table>`
+            : `<div class="empty">No checklist cases match this filter.</div>`;
+        };
+        document.getElementById("emChkFilter").onchange = renderEmChk;
+        renderEmChk();
+      }
 
       // 4. Test Cases Tab
       const modules = [...new Set(data.matrix.map(m => m.testCase.module))];
@@ -288,6 +538,16 @@
             const vTip = m.testCase.verifiedBy ? `${vs} by ${m.testCase.verifiedBy}` : "Click to confirm this test case";
             const canVerify = CertAPI.hasPerm("catalogue:manage") || CertAPI.hasPerm("tests:execute");
             const waivedCnt = (m.latestExecution?.validationResults || []).filter(v => (v.status === "FAIL" || v.status === "WARN") && v.ignored).length;
+            const ei = m.endpointImpact;
+            const impactBadge = ei
+              ? ei.state === "MUST_HAVE_MISSING"
+                ? ` <span class="badge b-warn" title="${CertAPI.esc(ei.reason)}">★ Must Have Gap</span>`
+                : ei.state === "HTTP_200_ERROR"
+                  ? ` <span class="badge b-fail" title="${CertAPI.esc(ei.reason)}">⚠ 200 OCPI Err</span>`
+                  : ei.state === "NOT_AVAILABLE" && m.status !== "NOT_APPLICABLE"
+                    ? ` <span class="badge b-neutral" title="${CertAPI.esc(ei.reason)}">⊘ Endpoint N/A</span>`
+                    : ""
+              : "";
             return `
             <tr>
               <td style="white-space:nowrap">${canVerify ? `<button type="button" class="badge ${vCls}" style="border:1px solid var(--border);cursor:pointer" title="${CertAPI.esc(vTip)}" onclick="toggleTcVerify('${m.testCase._id}','${vs}')">${vIcon}</button>` : `<span class="badge ${vCls}" title="${CertAPI.esc(vTip)}">${vIcon}</span>`}</td>
@@ -297,7 +557,7 @@
               <td>${CertAPI.esc(m.testCase.title)}</td>
               <td><span class="badge b-neutral">${CertAPI.esc(m.testCase.executionType)}</span></td>
               <td>${CertAPI.badge(m.severity)}</td>
-              <td style="white-space:nowrap">${CertAPI.badge(m.status)}${waivedCnt ? ` <span class="badge b-warn" title="${waivedCnt} check(s) waived & documented in report">⚑ ${waivedCnt} waived</span>` : ""}</td>
+              <td style="white-space:nowrap">${CertAPI.badge(m.status)}${impactBadge}${waivedCnt ? ` <span class="badge b-warn" title="${waivedCnt} check(s) waived & documented in report">⚑ ${waivedCnt} waived</span>` : ""}</td>
               <td>${m.attemptCount}</td>
               <td style="white-space:nowrap">
                 ${CertAPI.hasPerm("tests:execute") ? `<button class="btn btn-primary btn-sm" onclick="runSingle('${m.testCase.testCaseId}')">Run</button> <button class="btn btn-secondary btn-sm" onclick="openManual('${m.testCase.testCaseId}')">Mark</button>` : ""}
@@ -434,21 +694,106 @@
     window.runEndpointMatrixCheck = async () => {
       const runProbes = Boolean(document.getElementById("emProbeToggle")?.checked);
       try {
-        CertAPI.toast("Discovering endpoints & checking OCPI 2.2.1 method matrix…");
+        CertAPI.toast("Discovering endpoints, HTTP methods & inspecting OCPI response bodies…");
         const res = await CertAPI.request(`/projects/${projectId}/endpoint-matrix`, {
           method: "POST",
           body: JSON.stringify({ runProbes }),
         });
         const s = res.endpointMatrix?.summary || {};
+        const err200 = s.http200WithOcpiError ?? 0;
         CertAPI.toast(
-          `Endpoint matrix updated: ${s.level1Available ?? 0}/${s.level1Required ?? 0} Level 1 modules available`,
-          s.level1Missing ? "error" : "success"
+          `Matrix updated: ${s.level1Available ?? 0}/${s.level1Required ?? 0} L1 modules · ${err200 ? `${err200} HTTP 200 OCPI error(s)!` : `${s.checklistFail ?? 0} checklist fail(s)`}`,
+          (s.level1Missing || err200 || s.checklistFail) ? "error" : "success"
         );
         await loadProject();
-        document.querySelector('[data-tab="connectivity"]').click();
+        document.querySelector('[data-tab="precheck"]').click();
       } catch (err) {
         CertAPI.toast(err.message, "error");
       }
+    };
+
+    window.setEndpointOverride = async (modId, verb, state) => {
+      try {
+        let note = "";
+        if (state === "MUST_HAVE") {
+          const inp = prompt(`Optional note for requiring ${modId}${verb !== "ALL" ? ` ${verb}` : ""} (e.g. "Needed for real-time updates"):`, "");
+          if (inp === null) { await loadProject(); document.querySelector('[data-tab="precheck"]').click(); return; }
+          note = inp;
+        } else if (state === "NOT_AVAILABLE") {
+          const inp = prompt(`Optional reason why ${modId}${verb !== "ALL" ? ` ${verb}` : ""} is unavailable (e.g. "Client confirmed not implemented"):`, "");
+          if (inp === null) { await loadProject(); document.querySelector('[data-tab="precheck"]').click(); return; }
+          note = inp;
+        }
+        await CertAPI.request(`/projects/${projectId}/endpoint-matrix/override`, {
+          method: "PATCH",
+          body: JSON.stringify({ module: modId, method: verb, state, note }),
+        });
+        CertAPI.toast(`${modId}${verb !== "ALL" ? ` ${verb}` : ""} set to ${state}`, state === "MUST_HAVE" ? "info" : "success");
+        await loadProject();
+        document.querySelector('[data-tab="precheck"]').click();
+      } catch (err) {
+        CertAPI.toast(err.message, "error");
+      }
+    };
+
+    window.applyEndpointNa = async (modId, verb, count) => {
+      if (!confirm(`Mark ${count} impacted test case(s) for ${modId}${verb !== "ALL" ? ` ${verb}` : ""} as NOT_APPLICABLE for this client project?\n\nThis will NOT change the 161-case catalogue and will exclude them from this project's compliance denominator.`)) return;
+      try {
+        const res = await CertAPI.request(`/projects/${projectId}/endpoint-matrix/apply-na`, {
+          method: "POST",
+          body: JSON.stringify({ module: modId, method: verb }),
+        });
+        CertAPI.toast(`Marked ${res.appliedCount} test case(s) as NOT_APPLICABLE. Score updated.`, "success");
+        await loadProject();
+        document.querySelector('[data-tab="precheck"]').click();
+      } catch (err) {
+        CertAPI.toast(err.message, "error");
+      }
+    };
+
+    window.copyClientGaps = async () => {
+      const gaps = window.__latestClientGaps || [];
+      const lines = [
+        `OCPI ${currentData?.project?.ocpiConfig?.version || "2.2.1"} Endpoint Pre-Check Gaps — ${currentData?.project?.clientInfo?.companyName || ""}`,
+        ...gaps.map(g => `- [${g.tag}] ${g.label}: ${g.detail}${g.impacted?.length ? ` (Impacts ${g.impacted.length} test(s): ${g.impacted.map(x => x.testCase.testCaseId).join(", ")})` : ""}`),
+      ];
+      try {
+        await navigator.clipboard.writeText(lines.join("\n"));
+        CertAPI.toast("Copied client gap list to clipboard.", "success");
+      } catch {
+        prompt("Copy client gap list:", lines.join("\n"));
+      }
+    };
+
+    window.cyclePrecheckReview = async (itemId, current) => {
+      const next = current === "PENDING" ? "CONFIRMED" : current === "CONFIRMED" ? "ISSUE" : "PENDING";
+      try {
+        await CertAPI.request(`/projects/${projectId}/endpoint-matrix/checklist/${encodeURIComponent(itemId)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ reviewStatus: next }),
+        });
+        CertAPI.toast(`${itemId} marked ${next}`, next === "CONFIRMED" ? "success" : next === "ISSUE" ? "error" : "info");
+        await loadProject();
+        document.querySelector('[data-tab="precheck"]').click();
+      } catch (err) {
+        CertAPI.toast(err.message, "error");
+      }
+    };
+
+    window.viewPrecheckBody = (itemId) => {
+      const item = (currentData?.project?.lastEndpointMatrix?.checklist || []).find(c => c.id === itemId);
+      if (!item) return;
+      let pretty = item.bodySnippet || "";
+      try { pretty = JSON.stringify(JSON.parse(item.bodySnippet), null, 2); } catch {}
+      openDetailModal(`${item.id} — ${item.title}`, `
+        <p style="margin:0 0 8px"><strong>Probe URL:</strong> <code class="mono">${CertAPI.esc(item.probeUrl || "")}</code></p>
+        <p style="margin:0 0 8px"><strong>Expected:</strong> ${CertAPI.esc(item.expected || "")}</p>
+        <p style="margin:0 0 10px"><strong>Actual:</strong> <code class="mono">${CertAPI.esc(item.actual || "")}</code></p>
+        <div class="json-panel">
+          <div class="json-panel-bar"><strong>Captured Response Body (Snippet)</strong></div>
+          <pre class="json-box">${CertAPI.esc(pretty)}</pre>
+        </div>
+      `);
     };
 
     window.toggleTcVerify = async (id, current) => {

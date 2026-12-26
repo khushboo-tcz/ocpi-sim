@@ -292,11 +292,271 @@ function getAllowMethodsFromHeaders(headers = {}) {
   return [];
 }
 
+function inspectOcpiProbeResponse(res, { isNonExistentProbe = false } = {}) {
+  if (!res || !res.ok) {
+    return {
+      status: "UNREACHABLE",
+      httpStatus: null,
+      ocpiStatus: null,
+      ocpiStatusMessage: null,
+      hasValidEnvelope: false,
+      hasTimestamp: false,
+      hasData: false,
+      dataType: "none",
+      dataCount: null,
+      errorReason: res?.networkError || "Network / TLS error",
+      bodySnippet: null,
+    };
+  }
+
+  const code = res.response.httpStatus;
+  const body = res.response.body;
+  const isObj = Boolean(body && typeof body === "object" && !Array.isArray(body));
+  const ocpiStatus = isObj && typeof body.status_code === "number" ? body.status_code : null;
+  const ocpiStatusMessage = isObj && body.status_message != null ? String(body.status_message) : null;
+  const hasTimestamp = isObj && typeof body.timestamp === "string" && body.timestamp.length > 0;
+  const hasData = isObj && Object.prototype.hasOwnProperty.call(body, "data");
+  const hasValidEnvelope = isObj && ocpiStatus !== null;
+  const dataType = !hasData
+    ? "missing"
+    : Array.isArray(body.data)
+      ? "array"
+      : body.data === null
+        ? "null"
+        : typeof body.data;
+  const dataCount = Array.isArray(body?.data) ? body.data.length : null;
+
+  let bodySnippet = null;
+  try {
+    const raw = isObj ? JSON.stringify(body) : String(body ?? "");
+    bodySnippet = raw.length > 600 ? raw.slice(0, 600) + "…" : raw;
+  } catch {
+    bodySnippet = null;
+  }
+
+  let status = "EXISTS";
+  let errorReason = null;
+
+  if (code === 405) {
+    status = "METHOD_NOT_ALLOWED";
+    errorReason = "HTTP 405 Method Not Allowed — endpoint does not support GET.";
+  } else if (code === 401 || code === 403) {
+    status = "AUTH_ERROR";
+    errorReason = `HTTP ${code} authentication/authorization error${ocpiStatus !== null ? ` (OCPI ${ocpiStatus})` : ""}.`;
+  } else if (code >= 500) {
+    status = "SERVER_ERROR";
+    errorReason = `HTTP ${code} server error${ocpiStatus !== null ? ` (OCPI ${ocpiStatus}${ocpiStatusMessage ? `: ${ocpiStatusMessage}` : ""})` : ""}.`;
+  } else if (code === 404) {
+    if (isNonExistentProbe) {
+      if (hasValidEnvelope) {
+        status = "EXISTS_NOT_FOUND_OK";
+      } else {
+        status = "NOT_FOUND_NO_ENVELOPE";
+        errorReason = "HTTP 404 returned without an OCPI JSON envelope (could be gateway/route 404 rather than OCPI handler).";
+      }
+    } else {
+      status = "NOT_FOUND";
+      errorReason = `HTTP 404 Not Found on base endpoint${ocpiStatus !== null ? ` (OCPI ${ocpiStatus})` : ""}.`;
+    }
+  } else if (code >= 200 && code < 300) {
+    if (!hasValidEnvelope) {
+      status = "HTTP_200_INVALID_ENVELOPE";
+      errorReason = `HTTP ${code} returned without a valid OCPI JSON envelope (missing numeric status_code).`;
+    } else if (isNonExistentProbe) {
+      // Non-existent lookup returning 200 + 1000 is suspicious (or returning 200 + 2003/2004 is valid OCPI error-in-200)
+      if (ocpiStatus === 2003 || ocpiStatus === 2004 || ocpiStatus === 2000) {
+        status = "HTTP_200_OCPI_ERROR";
+        errorReason = `HTTP ${code} returned OCPI ${ocpiStatus}${ocpiStatusMessage ? ` (${ocpiStatusMessage})` : ""} for non-existent object probe.`;
+      } else if (ocpiStatus !== 1000) {
+        status = "HTTP_200_OCPI_ERROR";
+        errorReason = `HTTP ${code} returned OCPI error status_code ${ocpiStatus}${ocpiStatusMessage ? `: ${ocpiStatusMessage}` : ""}.`;
+      } else {
+        status = "EXISTS";
+      }
+    } else if (ocpiStatus !== 1000) {
+      status = "HTTP_200_OCPI_ERROR";
+      errorReason = `HTTP ${code} OK masked an OCPI error: status_code ${ocpiStatus}${ocpiStatusMessage ? ` — "${ocpiStatusMessage}"` : ""}.`;
+    } else if (!hasTimestamp) {
+      status = "HTTP_200_MISSING_TIMESTAMP";
+      errorReason = "HTTP 200 with status_code 1000, but mandatory OCPI envelope field 'timestamp' is missing.";
+    } else if (!hasData) {
+      status = "HTTP_200_MISSING_DATA";
+      errorReason = "HTTP 200 with status_code 1000, but 'data' field is missing from OCPI envelope.";
+    } else {
+      status = "EXISTS";
+    }
+  } else {
+    status = "UNEXPECTED_HTTP";
+    errorReason = `Unexpected HTTP ${code}${ocpiStatus !== null ? ` (OCPI ${ocpiStatus}${ocpiStatusMessage ? `: ${ocpiStatusMessage}` : ""})` : ""}.`;
+  }
+
+  return {
+    status,
+    httpStatus: code,
+    ocpiStatus,
+    ocpiStatusMessage,
+    hasValidEnvelope,
+    hasTimestamp,
+    hasData,
+    dataType,
+    dataCount,
+    errorReason,
+    bodySnippet,
+  };
+}
+
+const MODULE_NAME_TO_IDENTIFIER = {
+  Versions: "versions",
+  Credentials: "credentials",
+  Locations: "locations",
+  Tariffs: "tariffs",
+  Tokens: "tokens",
+  Sessions: "sessions",
+  CDRs: "cdrs",
+  Commands: "commands",
+  "Charging Profiles": "chargingprofiles",
+  "Hub Client Info": "hubclientinfo",
+};
+
+const HTTP_VERBS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+function testCaseMatchesEndpoint(tc, moduleIdentifier, method = "ALL") {
+  const tcModId = MODULE_NAME_TO_IDENTIFIER[tc?.module];
+  if (!tcModId || tcModId !== String(moduleIdentifier || "").toLowerCase()) return false;
+  const verb = String(method || "ALL").toUpperCase();
+  if (verb === "ALL") return true;
+  if (String(tc?.httpMethod || "").toUpperCase() === verb) return true;
+  const spec = String(tc?.endpointSpec || "");
+  return new RegExp(`\\b${verb}\\b`, "i").test(spec);
+}
+
+function findImpactedTestCases(testCases = [], moduleIdentifier, method = "ALL") {
+  return (Array.isArray(testCases) ? testCases : []).filter((tc) =>
+    testCaseMatchesEndpoint(tc, moduleIdentifier, method)
+  );
+}
+
+/**
+ * Computes non-destructive endpoint impact metadata for a single test case
+ * based on project.lastEndpointMatrix (overrides + discovered/probed status).
+ * Does NOT modify the 161-case catalogue.
+ */
+function computeTestCaseEndpointImpact(tc, endpointMatrix) {
+  if (!endpointMatrix) return null;
+  const tcModId = MODULE_NAME_TO_IDENTIFIER[tc?.module];
+  if (!tcModId) return null;
+
+  const overrides = endpointMatrix.overrides || {};
+  const tcVerb = String(tc?.httpMethod || "").toUpperCase();
+  const isVerb = HTTP_VERBS.includes(tcVerb);
+
+  // 1) Explicit engineer override: module-level NOT_AVAILABLE first
+  const modOv = overrides[`${tcModId}.ALL`];
+  if (modOv?.state === "NOT_AVAILABLE") {
+    return {
+      state: "NOT_AVAILABLE",
+      source: "OVERRIDE",
+      key: `${tcModId}.ALL`,
+      module: tcModId,
+      method: "ALL",
+      reason: modOv.note || `${tc.module} module marked Not Available by engineer`,
+    };
+  }
+
+  // 2) Method-level explicit override
+  const candidateVerbs = isVerb
+    ? [tcVerb]
+    : HTTP_VERBS.filter((v) => new RegExp(`\\b${v}\\b`, "i").test(String(tc?.endpointSpec || "")));
+
+  for (const v of candidateVerbs) {
+    const ov = overrides[`${tcModId}.${v}`];
+    if (ov?.state === "NOT_AVAILABLE") {
+      return {
+        state: "NOT_AVAILABLE",
+        source: "OVERRIDE",
+        key: `${tcModId}.${v}`,
+        module: tcModId,
+        method: v,
+        reason: ov.note || `${tc.module} ${v} marked Not Available by engineer`,
+      };
+    }
+  }
+
+  const modEntry = (endpointMatrix.modules || []).find((m) => m.identifier === tcModId);
+
+  // 3) Must-Have gap check (engineer explicitly required e.g. tokens.PATCH)
+  for (const v of candidateVerbs) {
+    const ov = overrides[`${tcModId}.${v}`];
+    const mRes = modEntry?.methods?.[v];
+    const isConfirmedWorking =
+      mRes && ["EXISTS", "EXISTS_ALLOW_HEADER", "EXISTS_NOT_FOUND_OK"].includes(mRes.status);
+    if (ov?.state === "MUST_HAVE" && !isConfirmedWorking) {
+      return {
+        state: "MUST_HAVE_MISSING",
+        source: "OVERRIDE",
+        key: `${tcModId}.${v}`,
+        module: tcModId,
+        method: v,
+        reason: ov.note || `${tc.module} ${v} is marked Must Have (${mRes?.status || "not confirmed yet"})`,
+      };
+    }
+  }
+  if (modOv?.state === "MUST_HAVE" && (!modEntry || !modEntry.advertised)) {
+    return {
+      state: "MUST_HAVE_MISSING",
+      source: "OVERRIDE",
+      key: `${tcModId}.ALL`,
+      module: tcModId,
+      method: "ALL",
+      reason: modOv.note || `${tc.module} module is marked Must Have but not advertised`,
+    };
+  }
+
+  // 4) Discovered matrix gaps (non-destructive info badges)
+  if (modEntry && !modEntry.advertised) {
+    return {
+      state: "NOT_AVAILABLE",
+      source: "DISCOVERED",
+      key: `${tcModId}.ALL`,
+      module: tcModId,
+      method: "ALL",
+      reason: `${tc.module} is not advertised in partner version_details`,
+    };
+  }
+  for (const v of candidateVerbs) {
+    const mRes = modEntry?.methods?.[v];
+    if (mRes?.status === "HTTP_200_OCPI_ERROR") {
+      return {
+        state: "HTTP_200_ERROR",
+        source: "PROBED",
+        key: `${tcModId}.${v}`,
+        module: tcModId,
+        method: v,
+        reason: mRes.errorReason || `HTTP 200 returned OCPI error ${mRes.ocpiStatus}`,
+      };
+    }
+    if (mRes?.status === "METHOD_NOT_ALLOWED" || mRes?.status === "NOT_FOUND") {
+      return {
+        state: "NOT_AVAILABLE",
+        source: "PROBED",
+        key: `${tcModId}.${v}`,
+        module: tcModId,
+        method: v,
+        reason: mRes.errorReason || `${tc.module} ${v} returned HTTP ${mRes.httpStatus}`,
+      };
+    }
+  }
+
+  return null;
+}
+
 /**
  * Check OCPI 2.2.1 endpoint & HTTP method availability by calling:
  * 1) GET /versions -> exact version_details URL
  * 2) GET <version_details URL> -> exact endpoints[] list
  * 3) Optional safe non-destructive GET/OPTIONS probes (NEVER executes real DELETE/POST/PUT mutations!)
+ * 4) Generates a separate Level 1 Pre-Check Checklist that explicitly catches HTTP 200 responses carrying OCPI errors.
+ * 5) Preserves engineer overrides (e.g. MUST_HAVE / NOT_AVAILABLE) and checklist review sign-offs across re-runs.
  */
 async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
   const settings = (await getConfigValue("platform_settings", {})) || {};
@@ -314,6 +574,20 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
     customHeaderValue: auth.customHeaderValue,
   });
 
+  // Preserve previous manual review status & explicit MUST_HAVE / NOT_AVAILABLE overrides across re-checks
+  const prevOverrides = { ...(projectDoc.lastEndpointMatrix?.overrides || {}) };
+  const prevChecklistMap = new Map();
+  for (const prev of projectDoc.lastEndpointMatrix?.checklist || []) {
+    if (prev?.id && prev?.reviewStatus && prev.reviewStatus !== "PENDING") {
+      prevChecklistMap.set(prev.id, {
+        reviewStatus: prev.reviewStatus,
+        reviewedBy: prev.reviewedBy || "",
+        reviewedAt: prev.reviewedAt || null,
+        reviewNotes: prev.reviewNotes || "",
+      });
+    }
+  }
+
   // Step 1: Discover version_details URL from GET /versions
   let detailUrl = "";
   const verRes = await executeHttpRequest({ method: "GET", url: versionsUrl, headers, timeoutMs });
@@ -327,8 +601,9 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
 
   // Step 2: Discover endpoints[] from exact version_details URL
   let discovered = [];
+  let detRes = null;
   if (detailUrl) {
-    const detRes = await executeHttpRequest({ method: "GET", url: detailUrl, headers, timeoutMs });
+    detRes = await executeHttpRequest({ method: "GET", url: detailUrl, headers, timeoutMs });
     if (detRes.ok && detRes.response.httpStatus === 200 && Array.isArray(detRes.response.body?.data?.endpoints)) {
       discovered = detRes.response.body.data.endpoints
         .filter((e) => e?.identifier && e?.role && e?.url)
@@ -347,14 +622,68 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
 
   const specModules = getOcpi221SpecMatrix(role);
   const results = [];
+  const checklist = [];
   let level1Required = 0;
   let level1Available = 0;
   let level1Missing = 0;
+  let http200WithOcpiError = 0;
+  let invalidEnvelopeCount = 0;
+
+  const pushCheck = (item) => {
+    const prev = prevChecklistMap.get(item.id);
+    checklist.push({
+      ...item,
+      reviewStatus: prev?.reviewStatus || "PENDING",
+      reviewedBy: prev?.reviewedBy || "",
+      reviewedAt: prev?.reviewedAt || null,
+      reviewNotes: prev?.reviewNotes || "",
+    });
+  };
+
+  // Pre-check item for version_details discovery itself
+  if (detailUrl) {
+    const detProbe = inspectOcpiProbeResponse(detRes);
+    const detOk = detProbe.status === "EXISTS";
+    if (detProbe.status === "HTTP_200_OCPI_ERROR") http200WithOcpiError += 1;
+    if (detProbe.status === "HTTP_200_INVALID_ENVELOPE") invalidEnvelopeCount += 1;
+    pushCheck({
+      id: "PRE-VER-DETAILS",
+      module: "versions",
+      level: "LEVEL_1",
+      category: "HTTP_200_BODY",
+      method: "GET",
+      title: `Version Details (${targetVersion}) returns HTTP 200 & OCPI 1000`,
+      status: detOk ? "PASS" : "FAIL",
+      expected: "HTTP 200 with valid OCPI envelope, status_code=1000, and data.endpoints[]",
+      actual: `HTTP ${detProbe.httpStatus ?? "ERR"} / OCPI ${detProbe.ocpiStatus ?? "—"}${detProbe.ocpiStatusMessage ? ` (${detProbe.ocpiStatusMessage})` : ""}`,
+      detail: detOk
+        ? `Valid version_details envelope returned with ${discovered.length} endpoint(s).`
+        : detProbe.errorReason || "Failed to retrieve valid version_details payload.",
+      probeUrl: detailUrl,
+      bodySnippet: detProbe.bodySnippet,
+    });
+  } else {
+    pushCheck({
+      id: "PRE-VER-DETAILS",
+      module: "versions",
+      level: "LEVEL_1",
+      category: "ENDPOINT_DISCOVERY",
+      method: "GET",
+      title: `Version Details URL discovered for OCPI ${targetVersion}`,
+      status: "FAIL",
+      expected: `GET /versions must list version "${targetVersion}" with a valid url`,
+      actual: `HTTP ${verRes.ok ? verRes.response.httpStatus : "ERR"} — matching "${targetVersion}" url not found`,
+      detail: "Cannot discover module endpoints without a matching version_details URL from /versions.",
+      probeUrl: versionsUrl,
+      bodySnippet: null,
+    });
+  }
 
   for (const mod of specModules) {
     let epUrl = "";
     let advertised = false;
     let advertisedRole = null;
+    const modCode = mod.identifier.slice(0, 3).toUpperCase();
 
     if (mod.identifier === "versions") {
       epUrl = versionsUrl;
@@ -376,13 +705,44 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
       }
     }
 
+    const roleMatch =
+      !advertised
+        ? false
+        : mod.expectedRole === "COMMON" ||
+          mod.expectedRole === "ANY" ||
+          advertisedRole === mod.expectedRole;
+
     if (mod.level === "LEVEL_1") {
       level1Required += 1;
-      if (advertised && (mod.expectedRole === "COMMON" || mod.expectedRole === "ANY" || advertisedRole === mod.expectedRole)) {
+      if (advertised && roleMatch) {
         level1Available += 1;
       } else {
         level1Missing += 1;
       }
+    }
+
+    // Checklist: Module Discovery & Role Match
+    if (mod.identifier !== "versions") {
+      pushCheck({
+        id: `PRE-${modCode}-DISC`,
+        module: mod.identifier,
+        level: mod.level,
+        category: advertised && !roleMatch ? "ROLE_MATCH" : "ENDPOINT_DISCOVERY",
+        method: "DISCOVER",
+        title: `${mod.label} advertised in version_details${mod.expectedRole !== "ANY" ? ` as ${mod.expectedRole}` : ""}`,
+        status: advertised ? (roleMatch ? "PASS" : "FAIL") : (mod.level === "LEVEL_1" ? "FAIL" : "INFO"),
+        expected: `${mod.identifier} (${mod.expectedRole}) — ${mod.level === "LEVEL_1" ? "Mandatory (Level 1)" : "Optional (Level 3)"}`,
+        actual: advertised ? `${mod.identifier} (${advertisedRole}) -> ${epUrl}` : "Not advertised in version_details",
+        detail: advertised
+          ? (roleMatch
+            ? `Advertised with expected role ${advertisedRole}.`
+            : `Role mismatch: advertised as ${advertisedRole}, expected ${mod.expectedRole} for ${role}.`)
+          : (mod.level === "LEVEL_1"
+            ? `Missing mandatory Level 1 module for ${role}.`
+            : `Optional Level 3 module not implemented / not advertised.`),
+        probeUrl: detailUrl || versionsUrl,
+        bodySnippet: null,
+      });
     }
 
     // Optional OPTIONS probe to read Allow header if endpoint exists
@@ -408,6 +768,8 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
           spec: "NA",
           status: "NA",
           httpStatus: null,
+          ocpiStatus: null,
+          ocpiStatusMessage: null,
           desc: meta?.desc || "n/a",
         };
         continue;
@@ -418,6 +780,8 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
           spec: meta.spec,
           status: "MISSING_IN_DETAILS",
           httpStatus: null,
+          ocpiStatus: null,
+          ocpiStatusMessage: null,
           desc: meta.desc,
         };
         continue;
@@ -428,56 +792,147 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
           spec: meta.spec,
           status: "ADVERTISED_NOT_PROBED",
           httpStatus: null,
+          ocpiStatus: null,
+          ocpiStatusMessage: null,
           desc: meta.desc,
         };
+        if (meta.spec === "REQ") {
+          pushCheck({
+            id: `PRE-${modCode}-${verb}`,
+            module: mod.identifier,
+            level: mod.level,
+            category: "HTTP_METHOD",
+            method: verb,
+            title: `${mod.label} ${verb} (probe skipped)`,
+            status: "SKIP",
+            expected: meta.desc,
+            actual: "Not probed (safe probes unchecked)",
+            detail: "Re-run with 'Safe GET/OPTIONS probes' enabled to inspect HTTP & OCPI body status.",
+            probeUrl: epUrl,
+            bodySnippet: null,
+          });
+        }
         continue;
       }
 
       if (meta.safeProbe && verb === "GET") {
         const cleanUrl = epUrl.replace(/\/+$/, "");
+        const isNonExistentProbe = Boolean(meta.suffix);
         const probeUrl =
           mod.identifier === "versions"
             ? epUrl
             : `${cleanUrl}${meta.suffix || ""}${meta.query || ""}`;
-        const gRes = await executeHttpRequest({
+        const gRes =
+          mod.identifier === "versions"
+            ? verRes
+            : await executeHttpRequest({
+                method: "GET",
+                url: probeUrl,
+                headers,
+                timeoutMs: Math.min(timeoutMs, 8000),
+              });
+        const probe = inspectOcpiProbeResponse(gRes, { isNonExistentProbe });
+
+        if (probe.status === "HTTP_200_OCPI_ERROR") http200WithOcpiError += 1;
+        if (probe.status === "HTTP_200_INVALID_ENVELOPE") invalidEnvelopeCount += 1;
+
+        methodResults[verb] = {
+          spec: meta.spec,
+          status: probe.status,
+          httpStatus: probe.httpStatus,
+          ocpiStatus: probe.ocpiStatus,
+          ocpiStatusMessage: probe.ocpiStatusMessage,
+          hasValidEnvelope: probe.hasValidEnvelope,
+          hasTimestamp: probe.hasTimestamp,
+          dataType: probe.dataType,
+          dataCount: probe.dataCount,
+          errorReason: probe.errorReason,
+          probeUrl,
+          bodySnippet: probe.bodySnippet,
+          desc: probe.errorReason ? `${meta.desc} — ${probe.errorReason}` : meta.desc,
+        };
+
+        // Checklist: GET HTTP status + OCPI body validation (catches HTTP 200 masking errors!)
+        const chkStatus =
+          probe.status === "EXISTS" || probe.status === "EXISTS_NOT_FOUND_OK"
+            ? "PASS"
+            : probe.status === "HTTP_200_MISSING_TIMESTAMP" ||
+                probe.status === "NOT_FOUND_NO_ENVELOPE" ||
+                (isNonExistentProbe && probe.status === "HTTP_200_OCPI_ERROR" && [2000, 2003, 2004].includes(probe.ocpiStatus))
+              ? "WARN"
+              : "FAIL";
+
+        pushCheck({
+          id: `PRE-${modCode}-GET-BODY`,
+          module: mod.identifier,
+          level: mod.level,
+          category: isNonExistentProbe ? "PROBE_404_CHECK" : "HTTP_200_BODY",
           method: "GET",
-          url: probeUrl,
-          headers,
-          timeoutMs: Math.min(timeoutMs, 8000),
+          title: isNonExistentProbe
+            ? `${mod.label} GET unknown ID returns valid OCPI 404 / error`
+            : `${mod.label} GET returns HTTP 200 without hidden OCPI error`,
+          status: chkStatus,
+          expected: isNonExistentProbe
+            ? "HTTP 404 (or OCPI 2003/2004) with valid OCPI JSON envelope"
+            : "HTTP 200 with valid OCPI JSON envelope, status_code=1000, timestamp & data",
+          actual:
+            probe.httpStatus === null
+              ? "Unreachable"
+              : `HTTP ${probe.httpStatus} / OCPI ${probe.ocpiStatus ?? "missing"}${probe.ocpiStatusMessage ? ` (${probe.ocpiStatusMessage})` : ""}${probe.dataCount !== null ? ` · data[${probe.dataCount}]` : ""}`,
+          detail:
+            probe.errorReason ||
+            (probe.status === "EXISTS_NOT_FOUND_OK"
+              ? "Endpoint exists and returned a valid OCPI error envelope for unknown resource."
+              : `HTTP 200 confirmed with OCPI status_code=1000, timestamp present, data type=${probe.dataType}${probe.dataCount !== null ? ` (${probe.dataCount} item(s))` : ""}.`),
+          probeUrl,
+          bodySnippet: probe.bodySnippet,
         });
-        if (!gRes.ok) {
-          methodResults[verb] = {
-            spec: meta.spec,
-            status: "UNREACHABLE",
-            httpStatus: null,
-            desc: `${meta.desc} (${gRes.networkError})`,
-          };
-        } else {
-          const code = gRes.response.httpStatus;
-          let st = "EXISTS";
-          if (code === 404 && !meta.suffix) st = "NOT_FOUND";
-          else if (code === 405) st = "METHOD_NOT_ALLOWED";
-          methodResults[verb] = {
-            spec: meta.spec,
-            status: st,
-            httpStatus: code,
-            desc: meta.desc,
-          };
-        }
       } else if (allowedFromOptions.includes(verb)) {
         methodResults[verb] = {
           spec: meta.spec,
           status: "EXISTS_ALLOW_HEADER",
           httpStatus: null,
-          desc: meta.desc,
+          ocpiStatus: null,
+          ocpiStatusMessage: null,
+          desc: `${meta.desc} (confirmed in OPTIONS Allow header; payload & OCPI status verified in test cases)`,
         };
+        pushCheck({
+          id: `PRE-${modCode}-${verb}`,
+          module: mod.identifier,
+          level: mod.level,
+          category: "HTTP_METHOD",
+          method: verb,
+          title: `${mod.label} ${verb} advertised via OPTIONS Allow header`,
+          status: "PASS",
+          expected: `${verb} allowed — ${meta.desc}`,
+          actual: `Listed in Allow / Access-Control-Allow-Methods (${allowedFromOptions.join(", ")})`,
+          detail: "Write probe skipped to avoid mutating live data. Verify actual OCPI 1000 / error handling inside the Test Cases tab.",
+          probeUrl: epUrl,
+          bodySnippet: null,
+        });
       } else {
         methodResults[verb] = {
           spec: meta.spec,
           status: "ADVERTISED_NOT_PROBED",
           httpStatus: null,
+          ocpiStatus: null,
+          ocpiStatusMessage: null,
           desc: `${meta.desc} (skipped destructive write probe — verified via test suite)`,
         };
+        pushCheck({
+          id: `PRE-${modCode}-${verb}`,
+          module: mod.identifier,
+          level: mod.level,
+          category: "HTTP_METHOD",
+          method: verb,
+          title: `${mod.label} ${verb} (write probe skipped — test in suite)`,
+          status: "SKIP",
+          expected: meta.desc,
+          actual: "OPTIONS did not advertise this verb (not destructively probed)",
+          detail: `Non-destructive safety mode skipped real ${verb} request. Confirm endpoint behavior & HTTP 200 error handling in the Test Cases tab.`,
+          probeUrl: epUrl,
+          bodySnippet: null,
+        });
       }
     }
 
@@ -488,17 +943,28 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
       expectedRole: mod.expectedRole,
       advertised,
       advertisedRole,
-      roleMatch:
-        !advertised
-          ? false
-          : mod.expectedRole === "COMMON" ||
-            mod.expectedRole === "ANY" ||
-            advertisedRole === mod.expectedRole,
+      roleMatch,
       url: epUrl || null,
       allowHeader: allowedFromOptions,
       methods: methodResults,
     });
   }
+
+  const checklistPass = checklist.filter((c) => c.status === "PASS").length;
+  const checklistFail = checklist.filter((c) => c.status === "FAIL").length;
+  const checklistWarn = checklist.filter((c) => c.status === "WARN").length;
+  const checklistSkip = checklist.filter((c) => c.status === "SKIP" || c.status === "INFO").length;
+
+  const mustHaveGaps = Object.entries(prevOverrides).filter(([key, ov]) => {
+    if (ov?.state !== "MUST_HAVE") return false;
+    const [modId, verb] = key.split(".");
+    const modEntry = results.find((r) => r.identifier === modId);
+    if (!modEntry) return true;
+    if (verb === "ALL") return !modEntry.advertised;
+    const mRes = modEntry.methods?.[verb];
+    return !mRes || !["EXISTS", "EXISTS_ALLOW_HEADER", "EXISTS_NOT_FOUND_OK"].includes(mRes.status);
+  }).length;
+  const markedNotAvailable = Object.values(prevOverrides).filter((ov) => ov?.state === "NOT_AVAILABLE").length;
 
   const matrix = {
     checkedAt: new Date(),
@@ -512,16 +978,143 @@ async function checkEndpointMatrix(projectDoc, { runProbes = true } = {}) {
       level1Missing,
       totalModules: results.length,
       advertisedCount: results.filter((r) => r.advertised).length,
+      http200WithOcpiError,
+      invalidEnvelopeCount,
+      mustHaveGaps,
+      markedNotAvailable,
+      checklistTotal: checklist.length,
+      checklistPass,
+      checklistFail,
+      checklistWarn,
+      checklistSkip,
     },
+    overrides: prevOverrides,
     modules: results,
+    checklist,
   };
 
   projectDoc.lastEndpointMatrix = matrix;
+  projectDoc.markModified("lastEndpointMatrix");
   await projectDoc.save();
   return matrix;
 }
 
+/**
+ * Set an engineer override on a module or module+HTTP method (AUTO | MUST_HAVE | NOT_AVAILABLE).
+ * Example: mark "tokens.PATCH" as MUST_HAVE before running tests so it appears in Client Gaps,
+ * or mark "chargingprofiles.ALL" / "tariffs.DELETE" as NOT_AVAILABLE so impacted tests can be marked N/A.
+ */
+async function updateEndpointOverride(projectDoc, { module: modId, method = "ALL", state = "AUTO", note = "", user } = {}) {
+  const cleanMod = String(modId || "").trim().toLowerCase();
+  const cleanMethod = String(method || "ALL").trim().toUpperCase();
+  const cleanState = String(state || "AUTO").trim().toUpperCase();
+  if (!cleanMod) throw new Error("module identifier is required.");
+  if (![...HTTP_VERBS, "ALL"].includes(cleanMethod)) {
+    throw new Error(`Invalid HTTP method "${cleanMethod}".`);
+  }
+  if (!["AUTO", "MUST_HAVE", "NOT_AVAILABLE"].includes(cleanState)) {
+    throw new Error(`Invalid override state "${cleanState}".`);
+  }
+
+  const baseMatrix = projectDoc.lastEndpointMatrix
+    ? { ...projectDoc.lastEndpointMatrix }
+    : {
+        checkedAt: null,
+        role: String(projectDoc.ocpiConfig?.role || "CPO").toUpperCase(),
+        version: String(projectDoc.ocpiConfig?.version || "2.2.1"),
+        versionDetailsUrl: projectDoc.ocpiConfig?.discoveredVersionDetailsUrl || null,
+        probesExecuted: false,
+        summary: {
+          level1Required: 0,
+          level1Available: 0,
+          level1Missing: 0,
+          totalModules: 0,
+          advertisedCount: 0,
+          http200WithOcpiError: 0,
+          invalidEnvelopeCount: 0,
+          mustHaveGaps: 0,
+          markedNotAvailable: 0,
+          checklistTotal: 0,
+          checklistPass: 0,
+          checklistFail: 0,
+          checklistWarn: 0,
+          checklistSkip: 0,
+        },
+        overrides: {},
+        modules: [],
+        checklist: [],
+      };
+
+  const overrides = { ...(baseMatrix.overrides || {}) };
+  const key = `${cleanMod}.${cleanMethod}`;
+  if (cleanState === "AUTO") {
+    delete overrides[key];
+  } else {
+    overrides[key] = {
+      state: cleanState,
+      note: String(note || "").trim().slice(0, 300),
+      updatedBy: user?.displayName || user?.username || "Engineer",
+      updatedAt: new Date(),
+    };
+  }
+  baseMatrix.overrides = overrides;
+  baseMatrix.summary = {
+    ...(baseMatrix.summary || {}),
+    mustHaveGaps: Object.entries(overrides).filter(([k, ov]) => {
+      if (ov?.state !== "MUST_HAVE") return false;
+      const [mId, verb] = k.split(".");
+      const modEntry = (baseMatrix.modules || []).find((r) => r.identifier === mId);
+      if (!modEntry) return true;
+      if (verb === "ALL") return !modEntry.advertised;
+      const mRes = modEntry.methods?.[verb];
+      return !mRes || !["EXISTS", "EXISTS_ALLOW_HEADER", "EXISTS_NOT_FOUND_OK"].includes(mRes.status);
+    }).length,
+    markedNotAvailable: Object.values(overrides).filter((ov) => ov?.state === "NOT_AVAILABLE").length,
+  };
+
+  projectDoc.lastEndpointMatrix = baseMatrix;
+  projectDoc.markModified("lastEndpointMatrix");
+  await projectDoc.save();
+  return { key, override: overrides[key] || null, matrix: baseMatrix };
+}
+
+/**
+ * Mark an individual pre-check checklist item as CONFIRMED / ISSUE / PENDING.
+ */
+async function updateEndpointChecklistItem(projectDoc, itemId, { reviewStatus, reviewNotes, user } = {}) {
+  const matrix = projectDoc.lastEndpointMatrix;
+  if (!matrix || !Array.isArray(matrix.checklist)) {
+    throw new Error("No endpoint matrix found. Run 'Check Endpoint Matrix' first.");
+  }
+  const idx = matrix.checklist.findIndex((c) => c.id === itemId);
+  if (idx === -1) {
+    throw new Error(`Checklist item "${itemId}" not found.`);
+  }
+  const allowed = ["PENDING", "CONFIRMED", "ISSUE"];
+  const next = allowed.includes(String(reviewStatus || "").toUpperCase())
+    ? String(reviewStatus).toUpperCase()
+    : "CONFIRMED";
+
+  matrix.checklist[idx] = {
+    ...matrix.checklist[idx],
+    reviewStatus: next,
+    reviewedBy: next === "PENDING" ? "" : (user?.displayName || user?.username || "Engineer"),
+    reviewedAt: next === "PENDING" ? null : new Date(),
+    reviewNotes: reviewNotes !== undefined ? String(reviewNotes || "").trim().slice(0, 500) : (matrix.checklist[idx].reviewNotes || ""),
+  };
+  projectDoc.lastEndpointMatrix = matrix;
+  projectDoc.markModified("lastEndpointMatrix");
+  await projectDoc.save();
+  return { item: matrix.checklist[idx], matrix };
+}
+
 module.exports = {
+  MODULE_NAME_TO_IDENTIFIER,
   getOcpi221SpecMatrix,
   checkEndpointMatrix,
+  inspectOcpiProbeResponse,
+  updateEndpointChecklistItem,
+  updateEndpointOverride,
+  findImpactedTestCases,
+  computeTestCaseEndpointImpact,
 };

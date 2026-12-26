@@ -30,7 +30,13 @@ const {
   sanitizeProjectForResponse,
 } = require("../services/certProjectService");
 const { runConnectivityCheck } = require("../services/certConnectivityService");
-const { checkEndpointMatrix } = require("../services/certEndpointMatrixService");
+const {
+  checkEndpointMatrix,
+  updateEndpointChecklistItem,
+  updateEndpointOverride,
+  findImpactedTestCases,
+} = require("../services/certEndpointMatrixService");
+const { getApplicableTestCasesForProject } = require("../services/certCatalogueService");
 const {
   listCatalogue,
   seedCatalogueFromJson,
@@ -367,7 +373,7 @@ router.post("/projects/:id/endpoint-matrix", requireCertPermission("connectivity
       projectId: doc._id,
       category: "CONNECTIVITY",
       action: "CHECK_ENDPOINT_MATRIX",
-      summary: `Checked OCPI ${matrix.version} endpoint & method matrix for ${doc.assessmentId} (${matrix.summary.level1Available}/${matrix.summary.level1Required} Level 1 modules available)`,
+      summary: `Checked OCPI ${matrix.version} endpoint & method matrix for ${doc.assessmentId} (${matrix.summary.level1Available}/${matrix.summary.level1Required} Level 1 modules, ${matrix.summary.http200WithOcpiError ?? 0} HTTP 200 OCPI errors)`,
       targetType: "CertProject",
       targetId: doc._id,
       metadata: { runProbes, summary: matrix.summary },
@@ -376,6 +382,111 @@ router.post("/projects/:id/endpoint-matrix", requireCertPermission("connectivity
     return res.json({ success: true, endpointMatrix: matrix, project: sanitizeProjectForResponse(doc) });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.patch("/projects/:id/endpoint-matrix/checklist/:itemId", requireCertPermission("connectivity:run"), async (req, res) => {
+  try {
+    const doc = await getProjectDocForUser(req.params.id, req.certUser);
+    if (!doc) return res.status(404).json({ success: false, error: "Project not found or access denied." });
+    const { reviewStatus, reviewNotes } = req.body || {};
+    const out = await updateEndpointChecklistItem(doc, req.params.itemId, {
+      reviewStatus,
+      reviewNotes,
+      user: req.certUser,
+    });
+    await recordCertAudit({
+      user: req.certUser,
+      projectId: doc._id,
+      category: "CONNECTIVITY",
+      action: "REVIEW_PRECHECK_ITEM",
+      summary: `Marked pre-check ${out.item.id} as ${out.item.reviewStatus} on ${doc.assessmentId}`,
+      targetType: "CertProject",
+      targetId: doc._id,
+      metadata: { itemId: out.item.id, reviewStatus: out.item.reviewStatus },
+      req,
+    });
+    return res.json({ success: true, item: out.item, endpointMatrix: out.matrix });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.patch("/projects/:id/endpoint-matrix/override", requireCertPermission("connectivity:run"), async (req, res) => {
+  try {
+    const doc = await getProjectDocForUser(req.params.id, req.certUser);
+    if (!doc) return res.status(404).json({ success: false, error: "Project not found or access denied." });
+    const { module: modId, method = "ALL", state = "AUTO", note = "" } = req.body || {};
+    const out = await updateEndpointOverride(doc, {
+      module: modId,
+      method,
+      state,
+      note,
+      user: req.certUser,
+    });
+    await recordCertAudit({
+      user: req.certUser,
+      projectId: doc._id,
+      category: "CONNECTIVITY",
+      action: "SET_ENDPOINT_OVERRIDE",
+      summary: `Set endpoint override ${out.key} = ${state} on ${doc.assessmentId}${note ? ` (${note})` : ""}`,
+      targetType: "CertProject",
+      targetId: doc._id,
+      metadata: { key: out.key, state, note },
+      req,
+    });
+    return res.json({ success: true, ...out });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.post("/projects/:id/endpoint-matrix/apply-na", requireCertPermission("tests:execute"), async (req, res) => {
+  try {
+    const doc = await getProjectDocForUser(req.params.id, req.certUser);
+    if (!doc) return res.status(404).json({ success: false, error: "Project not found or access denied." });
+    const { module: modId, method = "ALL", reason = "" } = req.body || {};
+    if (!modId) return res.status(400).json({ success: false, error: "module is required." });
+
+    const applicable = await getApplicableTestCasesForProject(doc);
+    const impacted = findImpactedTestCases(applicable, modId, method);
+    if (!impacted.length) {
+      return res.json({ success: true, appliedCount: 0, testCaseIds: [] });
+    }
+
+    const cleanReason =
+      String(reason || "").trim() ||
+      `Endpoint ${modId}${method !== "ALL" ? ` ${method}` : ""} not available / not implemented by client (marked via Endpoint Pre-Check).`;
+
+    let score = null;
+    const appliedIds = [];
+    for (const tc of impacted) {
+      const out = await recordManualResult({
+        projectDoc: doc,
+        testCaseId: tc.testCaseId,
+        status: "NOT_APPLICABLE",
+        actualSummary: `Not applicable — ${modId}${method !== "ALL" ? ` ${method}` : ""} unavailable`,
+        remarks: cleanReason,
+        user: req.certUser,
+      });
+      score = out.score;
+      appliedIds.push(tc.testCaseId);
+    }
+
+    await recordCertAudit({
+      user: req.certUser,
+      projectId: doc._id,
+      category: "EXECUTION",
+      action: "APPLY_ENDPOINT_NA",
+      summary: `Marked ${appliedIds.length} test case(s) as NOT_APPLICABLE due to missing ${modId}${method !== "ALL" ? ` ${method}` : ""} on ${doc.assessmentId}`,
+      targetType: "CertProject",
+      targetId: doc._id,
+      metadata: { module: modId, method, testCaseIds: appliedIds, reason: cleanReason },
+      req,
+    });
+    return res.json({ success: true, appliedCount: appliedIds.length, testCaseIds: appliedIds, score });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
   }
 });
 

@@ -20,6 +20,7 @@ const { getDecryptedAuthForExecution } = require("./certProjectService");
 const { getApplicableTestCasesForProject } = require("./certCatalogueService");
 const { getConfigValue } = require("./certConfigService");
 const { calculateComplianceScore, DEFAULT_SCORING_CONFIG } = require("../utils/scoringUtil");
+const { computeTestCaseEndpointImpact } = require("./certEndpointMatrixService");
 
 function generateExecutionId() {
   return `EXE-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
@@ -1165,6 +1166,7 @@ async function getProjectTestMatrix(projectDoc) {
       attemptCount: countMap.get(tc.testCaseId) || 0,
       status: latest ? latest.status : "NOT_EXECUTED",
       severity: latest ? latest.severity : tc.severity,
+      endpointImpact: computeTestCaseEndpointImpact(tc, projectDoc.lastEndpointMatrix),
     };
   });
 
