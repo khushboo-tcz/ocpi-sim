@@ -498,6 +498,14 @@ async function listCatalogue(filters = {}) {
   if (filters.itemType) query.itemType = filters.itemType;
   if (filters.priority) query.priority = filters.priority;
   if (filters.certificationLevel) query.certificationLevel = String(filters.certificationLevel).toUpperCase();
+  if (filters.verificationStatus) {
+    const vs = String(filters.verificationStatus).toUpperCase();
+    if (vs === "PENDING") {
+      query.$and = [...(query.$and || []), { $or: [{ verificationStatus: "PENDING" }, { verificationStatus: { $exists: false } }] }];
+    } else {
+      query.verificationStatus = vs;
+    }
+  }
   if (filters.executionType) query.executionType = filters.executionType;
   if (filters.isActive !== undefined) query.isActive = filters.isActive === "true" || filters.isActive === true;
   if (filters.role && filters.role !== "ALL") {

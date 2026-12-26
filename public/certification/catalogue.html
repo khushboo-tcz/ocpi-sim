@@ -7,6 +7,35 @@
   <link rel="stylesheet" href="/certification/css/cert-theme.css" />
   <script src="/certification/js/cert-api.js"></script>
   <script src="/certification/js/cert-layout.js"></script>
+  <style>
+    .verify-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--muted);
+      transition: all 0.15s ease;
+    }
+    .verify-btn:hover { border-color: var(--accent); color: var(--text); }
+    .verify-btn.confirmed { background: var(--pass-bg); color: var(--pass); border-color: transparent; }
+    .verify-btn.needs_revision { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+    .verify-note-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 12px;
+      padding: 2px 5px;
+      border-radius: 5px;
+    }
+    .verify-note-btn:hover { background: var(--surface-alt); color: var(--text); }
+  </style>
 </head>
 <body>
   <div id="certShell" class="cert-shell">
@@ -14,17 +43,19 @@
       <header class="cert-topbar">
         <div>
           <h1 id="certPageTitle">Test Case Catalogue</h1>
-          <p id="certPageSubtitle">Versioned OCPI 2.2.1 compliance test definitions mapped to official JSON schemas</p>
+          <p id="certPageSubtitle">Versioned OCPI 2.2.1 compliance test definitions &amp; QA verification sign-off</p>
         </div>
         <button class="btn btn-secondary" id="reseedBtn">↻ Sync from Excel Suite</button>
       </header>
       <main class="cert-content">
+        <div class="stats-grid" id="verifyStats"></div>
         <div class="card">
           <div class="toolbar">
-            <input id="search" placeholder="Search ID, title, endpoint..." style="min-width:240px" />
+            <input id="search" placeholder="Search ID, title, endpoint..." style="min-width:220px" />
             <select id="modFilter"><option value="">All Modules</option></select>
             <select id="roleFilter"><option value="">All Roles</option><option value="CPO">CPO</option><option value="EMSP">eMSP</option><option value="HUB">HUB</option></select>
             <select id="levelFilter"><option value="">All Levels</option><option value="LEVEL_1">Level 1 (Mandatory)</option><option value="LEVEL_2">Level 2 (x-cih)</option><option value="LEVEL_3">Level 3 (Optional)</option></select>
+            <select id="verifyFilter"><option value="">All Verification</option><option value="CONFIRMED">✅ Confirmed by Me</option><option value="PENDING">⏳ Pending Verification</option><option value="NEEDS_REVISION">⚠ Needs Revision</option></select>
             <select id="prioFilter"><option value="">All Priorities</option><option value="P0">P0 (Critical)</option><option value="P1">P1 (High)</option><option value="P2">P2 (Medium)</option></select>
             <button class="btn btn-primary" id="filterBtn">Apply</button>
             <span class="muted" id="countLabel" style="margin-left:auto"></span>
@@ -34,30 +65,95 @@
       </main>
     </div>
   </div>
+
+  <!-- Verification Note Modal -->
+  <div class="modal-backdrop" id="verifyModal">
+    <div class="modal" style="max-width:520px">
+      <div class="modal-header">
+        <h3 id="verifyModalTitle">Update Test Case Verification</h3>
+        <button class="btn btn-secondary btn-sm" onclick="document.getElementById('verifyModal').classList.remove('open')">✕</button>
+      </div>
+      <form id="verifyForm">
+        <input type="hidden" id="vfId" />
+        <div class="form-group">
+          <label>Verification Status</label>
+          <select id="vfStatus">
+            <option value="CONFIRMED">✅ Confirmed (Verified by me)</option>
+            <option value="PENDING">⏳ Pending Verification</option>
+            <option value="NEEDS_REVISION">⚠ Needs Revision</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Verification Notes (what you checked / what needs adjustment)</label>
+          <textarea id="vfNotes" placeholder="e.g. Verified against ChargeCloud UAT; schema & assertions match OCPI 2.2.1."></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" class="btn btn-secondary" onclick="document.getElementById('verifyModal').classList.remove('open')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Sign-Off</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
     (async () => {
-      const user = await initCertLayout({ active: "catalogue", title: "Test Case Catalogue", subtitle: "Versioned OCPI 2.2.1 conformance catalogue (153 module cases + 8 E2E flows)" });
+      const user = await initCertLayout({
+        active: "catalogue",
+        title: "Test Case Catalogue",
+        subtitle: "Versioned OCPI 2.2.1 conformance catalogue — track which test cases are confirmed vs pending your validation",
+      });
       if (!user) return;
       if (!CertAPI.hasPerm("catalogue:manage")) document.getElementById("reseedBtn").style.display = "none";
 
+      const canVerify = CertAPI.hasPerm("catalogue:manage") || CertAPI.hasPerm("tests:execute");
       let firstLoad = true;
+      let loadedItems = [];
+
+      function renderVerifyBadge(t) {
+        const vs = t.verificationStatus || "PENDING";
+        const icon = vs === "CONFIRMED" ? "✓" : vs === "NEEDS_REVISION" ? "!" : "○";
+        const label = vs === "CONFIRMED" ? "Confirmed" : vs === "NEEDS_REVISION" ? "Revision" : "Pending";
+        const cls = vs === "CONFIRMED" ? "confirmed" : vs === "NEEDS_REVISION" ? "needs_revision" : "";
+        const tip = t.verifiedBy ? `${label} by ${t.verifiedBy}${t.verifiedAt ? " on " + CertAPI.fmtDate(t.verifiedAt) : ""}${t.verificationNotes ? " — " + t.verificationNotes : ""}` : "Not yet confirmed — click to mark as Confirmed";
+        if (!canVerify) {
+          return `<span class="verify-btn ${cls}" style="cursor:default" title="${CertAPI.esc(tip)}">${icon} ${label}</span>`;
+        }
+        return `<div style="display:flex;align-items:center;gap:3px">
+          <button type="button" class="verify-btn ${cls}" title="${CertAPI.esc(tip)}" onclick="toggleVerify('${t._id}','${vs}')">${icon} ${label}</button>
+          <button type="button" class="verify-note-btn" title="Edit status / add note" onclick="openVerifyModal('${t._id}')">✎</button>
+        </div>`;
+      }
+
       async function load() {
         const q = new URLSearchParams();
         if (document.getElementById("search").value.trim()) q.set("search", document.getElementById("search").value.trim());
         if (document.getElementById("modFilter").value) q.set("module", document.getElementById("modFilter").value);
         if (document.getElementById("roleFilter").value) q.set("role", document.getElementById("roleFilter").value);
         if (document.getElementById("levelFilter").value) q.set("certificationLevel", document.getElementById("levelFilter").value);
+        if (document.getElementById("verifyFilter").value) q.set("verificationStatus", document.getElementById("verifyFilter").value);
         if (document.getElementById("prioFilter").value) q.set("priority", document.getElementById("prioFilter").value);
         const data = await CertAPI.request(`/catalogue?${q.toString()}`);
+        loadedItems = data.items || [];
+
+        const vs = data.verificationSummary || { total: data.total, confirmed: 0, pending: data.total, needsRevision: 0 };
+        const pct = vs.total > 0 ? Math.round((vs.confirmed / vs.total) * 100) : 0;
+        document.getElementById("verifyStats").innerHTML = `
+          <div class="stat-card"><div class="stat-label">Total Test Cases</div><div class="stat-value">${vs.total}</div><div class="stat-sub">${data.schemas221} OCPI 2.2.1 schemas loaded</div></div>
+          <div class="stat-card" style="border-left:4px solid var(--pass)"><div class="stat-label">Confirmed by You</div><div class="stat-value" style="color:var(--pass)">${vs.confirmed}</div><div class="progress" style="margin-top:6px"><div class="progress-fill" style="width:${pct}%"></div></div><div class="stat-sub">${pct}% verified</div></div>
+          <div class="stat-card" style="border-left:4px solid var(--muted)"><div class="stat-label">Pending Verification</div><div class="stat-value">${vs.pending}</div><div class="stat-sub">Yet to be validated</div></div>
+          <div class="stat-card" style="border-left:4px solid var(--warn)"><div class="stat-label">Needs Revision</div><div class="stat-value" style="color:var(--warn)">${vs.needsRevision}</div><div class="stat-sub">Flagged for adjustment</div></div>
+        `;
+
         if (firstLoad) {
           const sel = document.getElementById("modFilter");
           data.modules.forEach(m => { const o = document.createElement("option"); o.value = m; o.textContent = m; sel.appendChild(o); });
           firstLoad = false;
         }
-        document.getElementById("countLabel").textContent = `${data.total} test case(s) · ${data.schemas221} schemas loaded`;
-        document.getElementById("catTable").innerHTML = `<table><thead><tr><th>Test ID</th><th>Level</th><th>Module</th><th>Role</th><th>Category</th><th>Prio</th><th>Type</th><th>Title &amp; Endpoint</th><th>Expected</th></tr></thead><tbody>` +
-          data.items.map(t => `
+        document.getElementById("countLabel").textContent = `Showing ${data.total} test case(s)`;
+        document.getElementById("catTable").innerHTML = `<table><thead><tr><th>Verified</th><th>Test ID</th><th>Level</th><th>Module</th><th>Role</th><th>Category</th><th>Prio</th><th>Type</th><th>Title &amp; Endpoint</th><th>Expected</th></tr></thead><tbody>` +
+          loadedItems.map(t => `
             <tr>
+              <td style="white-space:nowrap">${renderVerifyBadge(t)}${t.verificationNotes ? `<div class="muted" style="font-size:10.5px;max-width:140px;margin-top:2px" title="${CertAPI.esc(t.verificationNotes)}">${CertAPI.esc(t.verificationNotes.slice(0, 42))}${t.verificationNotes.length > 42 ? "…" : ""}</div>` : ""}</td>
               <td class="mono"><strong>${CertAPI.esc(t.testCaseId)}</strong><div class="muted" style="font-size:10px">v${CertAPI.esc(t.definitionVersion)}</div></td>
               <td><span class="badge ${t.certificationLevel === "LEVEL_3" ? "b-info" : t.certificationLevel === "LEVEL_2" ? "b-warn" : "b-neutral"}">${CertAPI.esc((t.certificationLevel || "LEVEL_1").replace("_", " "))}</span>${t.extensionTag ? `<div class="muted" style="font-size:10px">${CertAPI.esc(t.extensionTag)}</div>` : ""}</td>
               <td>${CertAPI.esc(t.module)}</td>
@@ -69,7 +165,48 @@
               <td style="font-size:11.5px">HTTP ${CertAPI.esc(t.expectedHttp)} / OCPI ${CertAPI.esc(t.expectedOcpi)}<div class="muted">${CertAPI.esc(t.specReference)}</div></td>
             </tr>`).join("") + `</tbody></table>`;
       }
+
+      window.toggleVerify = async (id, current) => {
+        const next = current === "CONFIRMED" ? "PENDING" : "CONFIRMED";
+        try {
+          const res = await CertAPI.request(`/catalogue/${id}/verify`, {
+            method: "PATCH",
+            body: JSON.stringify({ verificationStatus: next }),
+          });
+          CertAPI.toast(`${res.item.testCaseId} marked ${next}`, next === "CONFIRMED" ? "success" : "info");
+          await load();
+        } catch (err) { CertAPI.toast(err.message, "error"); }
+      };
+
+      window.openVerifyModal = (id) => {
+        const tc = loadedItems.find(x => x._id === id);
+        if (!tc) return;
+        document.getElementById("verifyModalTitle").textContent = `Verify ${tc.testCaseId} · ${tc.title}`;
+        document.getElementById("vfId").value = id;
+        document.getElementById("vfStatus").value = tc.verificationStatus || "CONFIRMED";
+        document.getElementById("vfNotes").value = tc.verificationNotes || "";
+        document.getElementById("verifyModal").classList.add("open");
+      };
+
+      document.getElementById("verifyForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const id = document.getElementById("vfId").value;
+        try {
+          const res = await CertAPI.request(`/catalogue/${id}/verify`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              verificationStatus: document.getElementById("vfStatus").value,
+              verificationNotes: document.getElementById("vfNotes").value,
+            }),
+          });
+          document.getElementById("verifyModal").classList.remove("open");
+          CertAPI.toast(`${res.item.testCaseId} saved as ${res.item.verificationStatus}`, "success");
+          await load();
+        } catch (err) { CertAPI.toast(err.message, "error"); }
+      };
+
       document.getElementById("filterBtn").onclick = load;
+      document.getElementById("verifyFilter").onchange = load;
       document.getElementById("reseedBtn").onclick = async () => {
         const res = await CertAPI.request("/catalogue/reseed", { method: "POST" });
         CertAPI.toast(`Synced catalogue (added ${res.seeded}, total ${res.totalInFile || 0}).`, "success");

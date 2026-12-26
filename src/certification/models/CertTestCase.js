@@ -167,6 +167,26 @@ const certTestCaseSchema = new mongoose.Schema(
       default: true,
       index: true,
     },
+    verificationStatus: {
+      type: String,
+      enum: ["PENDING", "CONFIRMED", "NEEDS_REVISION"],
+      default: "PENDING",
+      index: true,
+    },
+    verifiedBy: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    verifiedAt: {
+      type: Date,
+      default: null,
+    },
+    verificationNotes: {
+      type: String,
+      default: "",
+      maxlength: 1000,
+    },
   },
   {
     collection: "ocpi_certification_testcases",

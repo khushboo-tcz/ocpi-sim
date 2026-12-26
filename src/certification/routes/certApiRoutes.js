@@ -378,12 +378,22 @@ router.post("/projects/:id/connectivity", requireCertPermission("connectivity:ru
 /* -------------------- Test Case Catalogue -------------------- */
 router.get("/catalogue", async (req, res) => {
   try {
-    const items = await listCatalogue(req.query || {});
-    const modules = [...new Set(items.map((i) => i.module))];
+    const [items, allActive] = await Promise.all([
+      listCatalogue(req.query || {}),
+      CertTestCase.find({ isActive: true }).select("verificationStatus module").lean(),
+    ]);
+    const modules = [...new Set(allActive.map((i) => i.module))];
+    const verificationSummary = {
+      total: allActive.length,
+      confirmed: allActive.filter((i) => i.verificationStatus === "CONFIRMED").length,
+      needsRevision: allActive.filter((i) => i.verificationStatus === "NEEDS_REVISION").length,
+      pending: allActive.filter((i) => !i.verificationStatus || i.verificationStatus === "PENDING").length,
+    };
     return res.json({
       success: true,
       total: items.length,
       modules,
+      verificationSummary,
       schemas221: listSchemasForVersion("2.2.1").length,
       items,
     });
@@ -405,6 +415,52 @@ router.post("/catalogue", requireCertPermission("catalogue:manage"), async (req,
       req,
     });
     return res.status(201).json({ success: true, item: created });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+router.patch("/catalogue/:id/verify", async (req, res) => {
+  try {
+    if (
+      !hasPermission(req.certUser, "catalogue:manage") &&
+      !hasPermission(req.certUser, "tests:execute")
+    ) {
+      return res.status(403).json({ success: false, error: "Forbidden: insufficient permission to verify test cases." });
+    }
+    const { verificationStatus, verificationNotes } = req.body || {};
+    const allowed = ["PENDING", "CONFIRMED", "NEEDS_REVISION"];
+    const nextStatus = allowed.includes(String(verificationStatus || "").toUpperCase())
+      ? String(verificationStatus).toUpperCase()
+      : "CONFIRMED";
+
+    const update = {
+      verificationStatus: nextStatus,
+      verifiedBy: nextStatus === "PENDING" ? "" : (req.certUser.displayName || req.certUser.username),
+      verifiedAt: nextStatus === "PENDING" ? null : new Date(),
+    };
+    if (verificationNotes !== undefined) {
+      update.verificationNotes = String(verificationNotes || "").trim().slice(0, 1000);
+    }
+
+    const updated = await CertTestCase.findByIdAndUpdate(
+      req.params.id,
+      { $set: update },
+      { new: true }
+    ).lean();
+    if (!updated) return res.status(404).json({ success: false, error: "Test case not found." });
+
+    await recordCertAudit({
+      user: req.certUser,
+      category: "CATALOGUE",
+      action: "VERIFY_TESTCASE",
+      summary: `Marked test case ${updated.testCaseId} verification as ${nextStatus}`,
+      targetType: "CertTestCase",
+      targetId: updated._id,
+      metadata: { verificationStatus: nextStatus, verificationNotes: update.verificationNotes },
+      req,
+    });
+    return res.json({ success: true, item: updated });
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });
   }

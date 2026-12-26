@@ -220,6 +220,7 @@
           <div class="toolbar">
             <select id="tcModFilter"><option value="">All Modules</option>${modules.map(m => `<option>${CertAPI.esc(m)}</option>`).join("")}</select>
             <select id="tcLevelFilter"><option value="">All Levels</option><option value="LEVEL_1">Level 1 (Mandatory)</option><option value="LEVEL_2">Level 2 (x-cih)</option><option value="LEVEL_3">Level 3 (Optional)</option></select>
+            <select id="tcVerifyFilter"><option value="">All Verification</option><option value="CONFIRMED">✓ Confirmed</option><option value="PENDING">○ Pending</option><option value="NEEDS_REVISION">! Needs Revision</option></select>
             <select id="tcStatusFilter"><option value="">All Statuses</option><option>PASS</option><option>FAIL</option><option>WARNING</option><option>BLOCKED</option><option>NOT_APPLICABLE</option><option>NOT_EXECUTED</option></select>
           </div>
           <div class="table-wrap" id="tcTableWrap"></div>
@@ -228,11 +229,20 @@
       function renderTcTable() {
         const mf = document.getElementById("tcModFilter").value;
         const lf = document.getElementById("tcLevelFilter").value;
+        const vf = document.getElementById("tcVerifyFilter").value;
         const sf = document.getElementById("tcStatusFilter").value;
-        const rows = data.matrix.filter(m => (!mf || m.testCase.module === mf) && (!lf || (m.testCase.certificationLevel || "LEVEL_1") === lf) && (!sf || m.status === sf));
-        document.getElementById("tcTableWrap").innerHTML = `<table><thead><tr><th>Test ID</th><th>Level</th><th>Module</th><th>Title</th><th>Type</th><th>Prio</th><th>Status</th><th>Attempts</th><th>Actions</th></tr></thead><tbody>` +
-          rows.map(m => `
+        const rows = data.matrix.filter(m => (!mf || m.testCase.module === mf) && (!lf || (m.testCase.certificationLevel || "LEVEL_1") === lf) && (!vf || (m.testCase.verificationStatus || "PENDING") === vf) && (!sf || m.status === sf));
+        const confirmedCnt = data.matrix.filter(m => m.testCase.verificationStatus === "CONFIRMED").length;
+        document.getElementById("tcTableWrap").innerHTML = `<div class="muted" style="font-size:12px;margin-bottom:8px">Test-case sign-off: <strong style="color:var(--pass)">${confirmedCnt}/${data.matrix.length} confirmed</strong> · ${data.matrix.length - confirmedCnt} pending your verification</div><table><thead><tr><th>Verified</th><th>Test ID</th><th>Level</th><th>Module</th><th>Title</th><th>Type</th><th>Prio</th><th>Status</th><th>Attempts</th><th>Actions</th></tr></thead><tbody>` +
+          rows.map(m => {
+            const vs = m.testCase.verificationStatus || "PENDING";
+            const vIcon = vs === "CONFIRMED" ? "✓ Confirmed" : vs === "NEEDS_REVISION" ? "! Revision" : "○ Pending";
+            const vCls = vs === "CONFIRMED" ? "b-pass" : vs === "NEEDS_REVISION" ? "b-warn" : "b-neutral";
+            const vTip = m.testCase.verifiedBy ? `${vs} by ${m.testCase.verifiedBy}` : "Click to confirm this test case";
+            const canVerify = CertAPI.hasPerm("catalogue:manage") || CertAPI.hasPerm("tests:execute");
+            return `
             <tr>
+              <td style="white-space:nowrap">${canVerify ? `<button type="button" class="badge ${vCls}" style="border:1px solid var(--border);cursor:pointer" title="${CertAPI.esc(vTip)}" onclick="toggleTcVerify('${m.testCase._id}','${vs}')">${vIcon}</button>` : `<span class="badge ${vCls}" title="${CertAPI.esc(vTip)}">${vIcon}</span>`}</td>
               <td class="mono"><strong>${CertAPI.esc(m.testCase.testCaseId)}</strong></td>
               <td><span class="badge ${m.testCase.certificationLevel === "LEVEL_3" ? "b-info" : m.testCase.certificationLevel === "LEVEL_2" ? "b-warn" : "b-neutral"}">${CertAPI.esc((m.testCase.certificationLevel || "LEVEL_1").replace("_", " "))}</span></td>
               <td>${CertAPI.esc(m.testCase.module)}</td>
@@ -245,10 +255,12 @@
                 ${CertAPI.hasPerm("tests:execute") ? `<button class="btn btn-primary btn-sm" onclick="runSingle('${m.testCase.testCaseId}')">Run</button> <button class="btn btn-secondary btn-sm" onclick="openManual('${m.testCase.testCaseId}')">Mark</button>` : ""}
                 ${m.latestExecution ? `<button class="btn btn-secondary btn-sm" onclick="inspectExec('${m.latestExecution.executionId}')">View</button>` : ""}
               </td>
-            </tr>`).join("") + `</tbody></table>`;
+            </tr>`;
+          }).join("") + `</tbody></table>`;
       }
       document.getElementById("tcModFilter").onchange = renderTcTable;
       document.getElementById("tcLevelFilter").onchange = renderTcTable;
+      document.getElementById("tcVerifyFilter").onchange = renderTcTable;
       document.getElementById("tcStatusFilter").onchange = renderTcTable;
       renderTcTable();
 
@@ -322,6 +334,19 @@
         </div></div>
       `;
     }
+
+    window.toggleTcVerify = async (id, current) => {
+      const next = current === "CONFIRMED" ? "PENDING" : "CONFIRMED";
+      try {
+        const res = await CertAPI.request(`/catalogue/${id}/verify`, {
+          method: "PATCH",
+          body: JSON.stringify({ verificationStatus: next }),
+        });
+        CertAPI.toast(`${res.item.testCaseId} marked ${next}`, next === "CONFIRMED" ? "success" : "info");
+        await loadProject();
+        document.querySelector('[data-tab="testcases"]').click();
+      } catch (err) { CertAPI.toast(err.message, "error"); }
+    };
 
     window.runModule = async (mod) => {
       try {
