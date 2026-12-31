@@ -110,7 +110,7 @@
               <td class="mono">${CertAPI.esc(r.certificateNumber || r.reportId)}</td>
               <td>${CertAPI.badge(r.decision)}</td>
               <td>${CertAPI.badge(r.status)}</td>
-              <td><a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/pdf">PDF</a> <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/excel">XLSX</a> <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/md">MD</a></td>
+              <td style="white-space:nowrap"><button type="button" class="btn btn-primary btn-sm" onclick="CertAPI.previewReportPdf('${CertAPI.esc(r.reportId)}','${CertAPI.esc(r.certificateNumber || r.reportId)}')">Preview</button> <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/pdf">PDF</a> <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/excel">XLSX</a> <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/md">MD</a></td>
             </tr>`).join("") + `</tbody></table>`
         : `<div class="empty">No reports generated yet.</div>`;
 

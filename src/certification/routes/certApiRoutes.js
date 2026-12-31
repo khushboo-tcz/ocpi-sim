@@ -928,19 +928,23 @@ router.get("/reports/:reportId/export/pdf", requireCertPermission("reports:view"
     const doc = await getProjectDocForUser(report.projectId, req.certUser);
     if (!doc) return res.status(403).json({ success: false, error: "Access denied." });
 
+    const isInline = req.query.inline === "1" || req.query.preview === "1";
     const buffer = await renderReportPdfBuffer(report);
     await recordCertAudit({
       user: req.certUser,
       projectId: report.projectId,
       category: "REPORT",
-      action: "EXPORT_REPORT_PDF",
-      summary: `Downloaded PDF report ${report.reportId}`,
+      action: isInline ? "PREVIEW_REPORT_PDF" : "EXPORT_REPORT_PDF",
+      summary: `${isInline ? "Previewed" : "Downloaded"} PDF report ${report.reportId}`,
       targetType: "CertReport",
       targetId: report.reportId,
       req,
     });
+    const safeName = String(report.certificateNumber || report.reportId).replace(/["\r\n]/g, "_");
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${report.certificateNumber || report.reportId}.pdf"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Content-Disposition", `${isInline ? "inline" : "attachment"}; filename="${safeName}.pdf"`);
     return res.send(buffer);
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });

@@ -41,8 +41,9 @@
                 <td>${CertAPI.badge(r.decision)}</td>
                 <td>${CertAPI.badge(r.status)}</td>
                 <td class="muted">${CertAPI.fmtDate(r.createdAt)}</td>
-                <td>
-                  <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/pdf">PDF</a>
+                <td style="white-space:nowrap">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="CertAPI.previewReportPdf('${CertAPI.esc(r.reportId)}','${CertAPI.esc(r.certificateNumber || r.reportId)}')">Preview PDF</button>
+                  <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/pdf">Download</a>
                   <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/excel">Excel</a>
                   <a class="btn btn-secondary btn-sm" href="/api/certification/reports/${r.reportId}/export/md">MD</a>
                 </td>

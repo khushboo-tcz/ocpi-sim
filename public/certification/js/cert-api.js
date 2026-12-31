@@ -147,4 +147,81 @@ window.CertAPI = {
     document.body.appendChild(el);
     setTimeout(() => el.remove(), 3500);
   },
+
+  previewReportPdf(reportId, label = "") {
+    if (!reportId) return;
+    const basePdf = `/api/certification/reports/${encodeURIComponent(reportId)}/export/pdf`;
+    const buildPreviewUrl = () => `${basePdf}?inline=1&t=${Date.now()}`;
+
+    let backdrop = document.getElementById("certPdfPreviewBackdrop");
+    if (!backdrop) {
+      backdrop = document.createElement("div");
+      backdrop.id = "certPdfPreviewBackdrop";
+      backdrop.className = "modal-backdrop";
+      backdrop.innerHTML = `
+        <div class="modal" style="width:min(1180px,96vw);max-width:96vw;height:90vh;max-height:92vh;display:flex;flex-direction:column;padding:14px 16px;gap:10px">
+          <div class="modal-header" style="margin-bottom:0;flex-wrap:wrap;gap:8px">
+            <div style="min-width:0">
+              <h3 id="certPdfPreviewTitle" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">PDF Preview</h3>
+              <div id="certPdfPreviewMeta" class="muted" style="font-size:11px">In-browser preview — refresh to reload the latest rendered PDF or download a copy.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-secondary btn-sm" id="certPdfRefreshBtn">↻ Refresh</button>
+              <a class="btn btn-secondary btn-sm" id="certPdfNewTabBtn" target="_blank" rel="noopener">↗ Open in Tab</a>
+              <a class="btn btn-primary btn-sm" id="certPdfDownloadBtn">↓ Download PDF</a>
+              <button type="button" class="btn btn-secondary btn-sm" id="certPdfCloseBtn" title="Close (Esc)">✕</button>
+            </div>
+          </div>
+          <div style="position:relative;flex:1;min-height:0;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface-alt)">
+            <div id="certPdfLoading" class="muted" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;pointer-events:none;background:var(--surface-alt)">Loading PDF preview…</div>
+            <iframe id="certPdfFrame" title="Certification Report PDF Preview" style="position:relative;z-index:1;width:100%;height:100%;border:none;background:#ffffff"></iframe>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(backdrop);
+
+      const closeModal = () => {
+        backdrop.classList.remove("open");
+        const frame = document.getElementById("certPdfFrame");
+        if (frame) frame.src = "about:blank";
+      };
+      document.getElementById("certPdfCloseBtn").addEventListener("click", closeModal);
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) closeModal();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && backdrop.classList.contains("open")) closeModal();
+      });
+    }
+
+    const titleEl = document.getElementById("certPdfPreviewTitle");
+    const metaEl = document.getElementById("certPdfPreviewMeta");
+    const frameEl = document.getElementById("certPdfFrame");
+    const loadEl = document.getElementById("certPdfLoading");
+    const newTabEl = document.getElementById("certPdfNewTabBtn");
+    const dlEl = document.getElementById("certPdfDownloadBtn");
+    const refreshBtn = document.getElementById("certPdfRefreshBtn");
+
+    const loadPreview = (isRefresh = false) => {
+      const url = buildPreviewUrl();
+      if (loadEl) loadEl.style.display = "flex";
+      if (newTabEl) newTabEl.href = url;
+      if (dlEl) dlEl.href = `${basePdf}?t=${Date.now()}`;
+      if (frameEl) {
+        frameEl.onload = () => {
+          if (loadEl) loadEl.style.display = "none";
+        };
+        frameEl.src = url;
+      }
+      if (metaEl) {
+        metaEl.textContent = `${isRefresh ? "Refreshed" : "Loaded"} at ${new Date().toLocaleTimeString()} · Use Refresh after workflow updates or Download PDF to save.`;
+      }
+      if (isRefresh) this.toast("PDF preview refreshed", "success");
+    };
+
+    titleEl.textContent = `PDF Preview · ${label || reportId}`;
+    refreshBtn.onclick = () => loadPreview(true);
+    backdrop.classList.add("open");
+    loadPreview(false);
+  },
 };
