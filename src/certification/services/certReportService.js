@@ -291,8 +291,8 @@ function renderReportPdfBuffer(report) {
       }
     };
 
-    const sectionHeader = (num, title) => {
-      ensureSpace(56);
+    const sectionHeader = (num, title, minFollowSpace = 72) => {
+      ensureSpace(34 + minFollowSpace);
       y += 14;
       doc.rect(MARGIN, y + 2, 4, 15).fill("#0d9488");
       doc.font("Helvetica-Bold").fontSize(12).fillColor("#0f172a");
@@ -428,8 +428,9 @@ function renderReportPdfBuffer(report) {
       let innerY = y + 7;
       if (formula) {
         doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#475569")
-          .text(`Scoring Formula: `, MARGIN + 10, innerY, { width: CONTENT_W - 20, continued: true })
-          .font("Helvetica").text(formula);
+          .text("Scoring Formula:", MARGIN + 10, innerY, { width: 72, lineBreak: false });
+        doc.font("Helvetica").fontSize(7.5).fillColor("#334155")
+          .text(formula, MARGIN + 84, innerY, { width: CONTENT_W - 94, lineBreak: false });
         innerY += 14;
       }
       if (reasons.length) {
@@ -516,7 +517,7 @@ function renderReportPdfBuffer(report) {
     }
 
     // ==================== SECTION 4: BREAKING ISSUES & RCA ====================
-    sectionHeader("4", "Breaking Issues, Root Cause Analysis & Recommendations");
+    sectionHeader("4", "Breaking Issues, Root Cause Analysis & Recommendations", 105);
     const findingsList = [
       ...(report.technicalFindings?.critical || []),
       ...(report.technicalFindings?.high || []),
@@ -532,41 +533,46 @@ function renderReportPdfBuffer(report) {
       for (const f of findingsList.slice(0, 80)) {
         const accent = f.severity === "CRITICAL" ? "#dc2626" : f.severity === "HIGH" ? "#d97706" : f.severity === "MEDIUM" ? "#2563eb" : "#64748b";
         const bodyLines = [];
-        if (f.whyFailed) bodyLines.push(["Issue: ", f.whyFailed]);
-        if (f.rootCause) bodyLines.push(["Root Cause: ", f.rootCause]);
-        if (f.recommendation) bodyLines.push(["Recommendation: ", f.recommendation]);
+        if (f.whyFailed) bodyLines.push(["Issue:", String(f.whyFailed)]);
+        if (f.rootCause) bodyLines.push(["Root Cause:", String(f.rootCause)]);
+        if (f.recommendation) bodyLines.push(["Recommendation:", String(f.recommendation)]);
 
-        const textW = CONTENT_W - 26;
+        const fLblW = 78;
+        const fTextW = CONTENT_W - 24;
+        const fValW = fTextW - fLblW;
         doc.font("Helvetica-Bold").fontSize(8.5);
         const titleTxt = `[${f.severity}${f.isBreaking ? " • BREAKING" : ""}] ${f.testCaseId} — ${f.title}`;
-        const titleH = doc.heightOfString(titleTxt, { width: textW, lineGap: 1.5 });
-        let bodyH = 0;
+        const titleH = doc.heightOfString(titleTxt, { width: fTextW, lineGap: 1.5 });
+
         doc.font("Helvetica").fontSize(7.8);
-        for (const [k, v] of bodyLines) {
-          bodyH += doc.heightOfString(`${k}${v}`, { width: textW, lineGap: 1.5 }) + 2;
-        }
-        const cardHeight = Math.max(30, titleH + bodyH + 16);
-        ensureSpace(cardHeight + 6);
+        const measured = bodyLines.map(([lbl, val]) => {
+          const vh = doc.heightOfString(val, { width: fValW, lineGap: 1.5 });
+          return { lbl, val, h: Math.max(11, Math.ceil(vh)) };
+        });
+        const bodyH = measured.reduce((sum, row) => sum + row.h + 4, 0);
+        const cardHeight = Math.max(30, Math.ceil(titleH) + bodyH + 16);
+        ensureSpace(cardHeight + 8);
 
         doc.roundedRect(MARGIN, y, CONTENT_W, cardHeight, 4).fillAndStroke("#ffffff", "#cbd5e1");
         doc.rect(MARGIN, y, 4, cardHeight).fill(accent);
         let iy = y + 7;
         doc.font("Helvetica-Bold").fontSize(8.5).fillColor(accent)
-          .text(titleTxt, MARGIN + 12, iy, { width: textW, lineGap: 1.5 });
-        iy += titleH + 4;
-        for (const [k, v] of bodyLines) {
-          doc.font("Helvetica-Bold").fontSize(7.8).fillColor("#334155")
-            .text(k, MARGIN + 12, iy, { width: textW, continued: true, lineGap: 1.5 })
-            .font("Helvetica").fillColor("#1e293b").text(String(v));
-          iy += doc.heightOfString(`${k}${v}`, { width: textW, lineGap: 1.5 }) + 2;
+          .text(titleTxt, MARGIN + 12, iy, { width: fTextW, lineGap: 1.5 });
+        iy += Math.ceil(titleH) + 5;
+        for (const row of measured) {
+          doc.font("Helvetica-Bold").fontSize(7.7).fillColor("#475569")
+            .text(row.lbl, MARGIN + 12, iy, { width: fLblW - 6, lineBreak: false });
+          doc.font("Helvetica").fontSize(7.8).fillColor("#1e293b")
+            .text(row.val, MARGIN + 12 + fLblW, iy, { width: fValW, lineGap: 1.5 });
+          iy += row.h + 4;
         }
-        y += cardHeight + 7;
+        y += cardHeight + 8;
       }
     }
 
     // ==================== SECTION 4b: ACCEPTED / WAIVED CHECKS ====================
     if (report.technicalFindings?.acceptedWarnings?.length) {
-      sectionHeader("4b", "Accepted / Waived Checks (Documented in Report)");
+      sectionHeader("4b", "Accepted / Waived Checks (Documented in Report)", 85);
       for (const w of report.technicalFindings.acceptedWarnings) {
         const textW = CONTENT_W - 26;
         const head = `[WAIVED ${w.originalStatus || "WARN"} • Test: ${w.testStatus}] ${w.testCaseId} — ${w.rule}`;
@@ -603,7 +609,7 @@ function renderReportPdfBuffer(report) {
     }
 
     // ==================== SECTION 6: DETAILED TEST CASE RESULTS TABLE ====================
-    sectionHeader("6", "Detailed Test Case Results");
+    sectionHeader("6", "Detailed Test Case Results", 80);
     const tcCols = [
       { key: "id", label: "Test ID", width: 68, align: "left" },
       { key: "module", label: "Module", width: 74, align: "left" },
