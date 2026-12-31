@@ -149,6 +149,21 @@
         roleBadge;
     }
 
+    // 1a. Inject Super Admin jump button to ChargeRoam CertLab in top-right bar
+    const topBar = document.getElementById("topHeaderAccountBar");
+    if (topBar && user.isSuperAdmin && !topBar.querySelector("#simJumpCertLabBtn")) {
+      const jumpBtn = document.createElement("a");
+      jumpBtn.id = "simJumpCertLabBtn";
+      jumpBtn.href = "/certification/dashboard";
+      jumpBtn.className = "top-theme-btn";
+      jumpBtn.title = "Jump to ChargeRoam CertLab (Super Admin)";
+      jumpBtn.style.textDecoration = "none";
+      jumpBtn.style.borderColor = "#0d9488";
+      jumpBtn.style.color = "#0d9488";
+      jumpBtn.innerHTML = `<span>⇄</span><span>CertLab</span>`;
+      topBar.insertBefore(jumpBtn, topBar.firstChild);
+    }
+
     // 1b. Keep existing .sidebar-user updated in DOM for any legacy page script references
     if (sidebarFooter) {
       const existingUserBox = sidebarFooter.querySelector(".sidebar-user");
@@ -282,6 +297,24 @@
         actAnchor.insertAdjacentElement("afterend", retLink);
       } else {
         sidebarNav.appendChild(retLink);
+      }
+    }
+
+    if (sidebarNav && user.isSuperAdmin && !sidebarNav.querySelector('a[href="/certification/dashboard"]')) {
+      const certLink = document.createElement("a");
+      certLink.href = "/certification/dashboard";
+      certLink.className = "nav-item";
+      certLink.title = "Jump to ChargeRoam CertLab (Super Admin)";
+      certLink.innerHTML =
+        `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` +
+        `<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>` +
+        `<polyline points="9 12 11 14 15 10"></polyline></svg>` +
+        `<span>ChargeRoam CertLab</span>`;
+      const retAnchor = sidebarNav.querySelector('a[href="/retention"]') || sidebarNav.querySelector('a[href="/activity"]') || sidebarNav.querySelector('a[href="/users"]');
+      if (retAnchor && retAnchor.parentNode) {
+        retAnchor.insertAdjacentElement("afterend", certLink);
+      } else {
+        sidebarNav.appendChild(certLink);
       }
     }
 

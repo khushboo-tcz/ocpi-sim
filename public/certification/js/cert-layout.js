@@ -50,6 +50,8 @@ window.initCertLayout = async function ({ active = "dashboard", title = "Certifi
     document.head.appendChild(icon);
   }
 
+  const isSuperAdmin = me.user.role === "SUPER_ADMIN";
+
   const sidebar = document.createElement("aside");
   sidebar.className = "cert-sidebar";
   sidebar.innerHTML = `
@@ -67,6 +69,7 @@ window.initCertLayout = async function ({ active = "dashboard", title = "Certifi
         <strong>${window.CertAPI.esc(me.user.displayName || me.user.username)}</strong>
         <small>${window.CertAPI.esc(me.user.role.replace(/_/g, " "))}</small>
       </div>
+      ${isSuperAdmin ? `<a href="/simulator/dashboard" class="cert-back-link" title="Jump to OCPI Simulator" style="color:var(--accent);font-weight:600;margin-bottom:4px"><span>⇄</span><span class="nav-text"> Jump to Simulator</span></a>` : ""}
       <a href="/welcome" class="cert-back-link" title="Back to Front Page"><span>←</span><span class="nav-text"> Back to Front Page</span></a>
     </div>
   `;
@@ -118,6 +121,18 @@ window.initCertLayout = async function ({ active = "dashboard", title = "Certifi
     const bar = document.createElement("div");
     bar.id = "certTopAccountBar";
     bar.className = "top-header-account-bar";
+
+    if (isSuperAdmin) {
+      const jumpBtn = document.createElement("a");
+      jumpBtn.href = "/simulator/dashboard";
+      jumpBtn.className = "top-theme-btn";
+      jumpBtn.title = "Jump to ChargeRoam OCPI Simulator (Super Admin)";
+      jumpBtn.style.textDecoration = "none";
+      jumpBtn.style.borderColor = "var(--accent)";
+      jumpBtn.style.color = "var(--accent)";
+      jumpBtn.innerHTML = `<span>⇄</span><span>Simulator</span>`;
+      bar.appendChild(jumpBtn);
+    }
 
     const themeBtn = document.createElement("button");
     themeBtn.type = "button";
