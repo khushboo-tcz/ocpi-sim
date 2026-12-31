@@ -244,72 +244,204 @@ function decisionColor(decision) {
 
 function renderReportPdfBuffer(report) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A4", margin: 45, bufferPages: true });
+    const MARGIN = 40;
+    const doc = new PDFDocument({
+      size: "A4",
+      margins: { top: 44, bottom: 48, left: MARGIN, right: MARGIN },
+      bufferPages: true,
+      autoFirstPage: true,
+    });
     const chunks = [];
     doc.on("data", (c) => chunks.push(c));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
 
+    const PAGE_W = doc.page.width;
+    const PAGE_H = doc.page.height;
+    const CONTENT_W = PAGE_W - MARGIN * 2; // 515.28pt on A4
+    const BOTTOM_LIMIT = PAGE_H - 54;
+
     const ex = report.executiveSummary || {};
     const ov = report.scoringSnapshot?.overall || {};
     const dColor = decisionColor(report.decision);
+    const certLabel = report.certificateNumber || report.reportId || "DRAFT";
 
-    // Header banner
-    doc.rect(0, 0, doc.page.width, 96).fill("#0f172a");
-    doc.fillColor("#38bdf8").fontSize(10).font("Helvetica-Bold").text(report.issuerName || "OCPI Certification Lab", 45, 24);
-    doc.fillColor("#ffffff").fontSize(20).font("Helvetica-Bold").text("OCPI 2.2.1 Compliance & Certification Report", 45, 42);
-    doc.fillColor("#cbd5e1").fontSize(10).font("Helvetica").text(`Certificate No: ${report.certificateNumber}   |   Report v${report.versionNumber}   |   Status: ${report.status}`, 45, 70);
-
-    // Decision badge box
-    doc.y = 114;
-    doc.roundedRect(45, doc.y, doc.page.width - 90, 52, 6).fillAndStroke("#f8fafc", dColor);
-    doc.fillColor(dColor).fontSize(15).font("Helvetica-Bold").text(`DECISION: ${String(report.decision || "").replace(/_/g, " ")}`, 60, doc.y + 10);
-    doc.fillColor("#334155").fontSize(9.5).font("Helvetica").text(`Compliance Score: ${ov.compliancePct ?? 0}%   |   Achieved Level: ${String(report.achievedLevel || "NONE").replace(/_/g, " ")} (Target: ${String(report.targetLevel || "LEVEL_1").replace(/_/g, " ")})   |   Breaking: ${ov.criticalIssues ?? 0}`, 60, doc.y + 4);
-    doc.y += 28;
-
-    // Section 1: Executive Summary
-    const sectionHeader = (title) => {
-      if (doc.y > doc.page.height - 120) doc.addPage();
-      doc.moveDown(0.8);
-      doc.fillColor("#0f172a").fontSize(13).font("Helvetica-Bold").text(title);
-      doc.moveTo(45, doc.y + 2).lineTo(doc.page.width - 45, doc.y + 2).strokeColor("#cbd5e1").stroke();
-      doc.moveDown(0.5);
+    const statusStyle = (status) => {
+      const s = String(status || "NOT_EXECUTED").toUpperCase();
+      if (s === "PASS" || s === "ACHIEVED" || s === "CERTIFIED") return { bg: "#dcfce7", fg: "#166534", label: s === "NOT_APPLICABLE" ? "N/A" : s };
+      if (s === "FAIL" || s === "NOT_CERTIFIED" || s === "CRITICAL") return { bg: "#fee2e2", fg: "#991b1b", label: s };
+      if (s === "WARNING" || s === "CERTIFIED_WITH_OBSERVATIONS" || s === "HIGH" || s === "INCOMPLETE") return { bg: "#fef3c7", fg: "#92400e", label: s.replace(/_/g, " ") };
+      if (s === "BLOCKED") return { bg: "#ede9fe", fg: "#5b21b6", label: "BLOCKED" };
+      if (s === "ALIASED_TO_L1" || s === "PENDING_RULES" || s === "MEDIUM") return { bg: "#dbeafe", fg: "#1e40af", label: s === "ALIASED_TO_L1" ? "L2 = L1" : s === "PENDING_RULES" ? "PENDING" : "MEDIUM" };
+      if (s === "BLOCKED_BY_PRIOR_LEVEL") return { bg: "#e2e8f0", fg: "#475569", label: "LOCKED" };
+      if (s === "NOT_APPLICABLE") return { bg: "#e2e8f0", fg: "#475569", label: "N/A" };
+      return { bg: "#f1f5f9", fg: "#475569", label: s === "NOT_EXECUTED" ? "PENDING" : s.replace(/_/g, " ") };
     };
 
-    sectionHeader("1. Executive Summary");
-    doc.fontSize(9.5).font("Helvetica").fillColor("#1e293b");
-    const summaryPairs = [
-      ["Client Company", ex.companyName || "-"],
-      ["Assessment Name", ex.assessmentName || "-"],
-      ["Assessment ID", ex.assessmentId || "-"],
-      ["OCPI Version / Role", `OCPI ${ex.ocpiVersion || "2.2.1"} · ${ex.role || "-"}`],
-      ["Country / Party ID", `${ex.countryCode || "-"} / ${ex.partyId || "-"}`],
-      ["Environment", ex.environment || "-"],
-      ["Base URL", ex.baseUrl || "-"],
-      ["Contact", `${ex.contactName || "-"} (${ex.contactEmail || "-"})`],
-      ["Generated At", new Date(ex.generatedAt || report.createdAt).toUTCString()],
+    const drawTextCell = (text, x, y, w, opts = {}) => {
+      doc.text(String(text ?? ""), x, y, { width: w, lineGap: 1.5, ...opts });
+    };
+
+    let y = 0;
+    const ensureSpace = (needed, afterPageBreak = null) => {
+      if (y + needed > BOTTOM_LIMIT) {
+        doc.addPage();
+        y = 50; // leave room for subtle running header drawn at the end
+        if (typeof afterPageBreak === "function") afterPageBreak();
+      }
+    };
+
+    const sectionHeader = (num, title) => {
+      ensureSpace(56);
+      y += 14;
+      doc.rect(MARGIN, y + 2, 4, 15).fill("#0d9488");
+      doc.font("Helvetica-Bold").fontSize(12).fillColor("#0f172a");
+      doc.text(`${num}. ${title}`, MARGIN + 10, y + 1, { width: CONTENT_W - 10, lineBreak: false });
+      y += 21;
+      doc.moveTo(MARGIN, y).lineTo(MARGIN + CONTENT_W, y).strokeColor("#cbd5e1").lineWidth(0.75).stroke();
+      y += 10;
+    };
+
+    // ==================== COVER HEADER BANNER ====================
+    doc.rect(0, 0, PAGE_W, 92).fill("#0f172a");
+    doc.rect(0, 92, PAGE_W, 4).fill("#0d9488");
+    doc.fillColor("#5eead4").fontSize(9.5).font("Helvetica-Bold")
+      .text(String(report.issuerName || "ChargeRoam CertLab").toUpperCase(), MARGIN, 22, { lineBreak: false });
+    doc.fillColor("#ffffff").fontSize(18.5).font("Helvetica-Bold")
+      .text(`OCPI ${ex.ocpiVersion || "2.2.1"} Compliance & Certification Report`, MARGIN, 38, { width: CONTENT_W, lineBreak: false });
+    doc.fillColor("#cbd5e1").fontSize(9).font("Helvetica")
+      .text(`Certificate No: ${certLabel}   •   Report v${report.versionNumber ?? 1}   •   Status: ${report.status || "DRAFT"}`, MARGIN, 66, { width: CONTENT_W, lineBreak: false });
+
+    y = 112;
+
+    // ==================== DECISION BANNER BOX ====================
+    const decBoxH = 54;
+    doc.roundedRect(MARGIN, y, CONTENT_W, decBoxH, 6).fillAndStroke("#f8fafc", dColor);
+    doc.rect(MARGIN, y, 6, decBoxH).fill(dColor);
+    doc.fillColor(dColor).fontSize(13.5).font("Helvetica-Bold")
+      .text(`DECISION: ${String(report.decision || "PENDING").replace(/_/g, " ")}`, MARGIN + 18, y + 11, { width: CONTENT_W - 140, lineBreak: false });
+    doc.fillColor("#334155").fontSize(8.8).font("Helvetica")
+      .text(
+        `Achieved Level: ${String(report.achievedLevel || "NONE").replace(/_/g, " ")}   |   Target: ${String(report.targetLevel || "LEVEL_1").replace(/_/g, " ")}   |   Breaking Issues: ${ov.criticalIssues ?? 0}`,
+        MARGIN + 18,
+        y + 32,
+        { width: CONTENT_W - 140, lineBreak: false }
+      );
+    // Big score pill on the right
+    const scoreW = 92;
+    const scoreX = MARGIN + CONTENT_W - scoreW - 14;
+    doc.roundedRect(scoreX, y + 10, scoreW, 34, 5).fill(dColor);
+    doc.fillColor("#ffffff").fontSize(14).font("Helvetica-Bold")
+      .text(`${ov.compliancePct ?? 0}%`, scoreX, y + 16, { width: scoreW, align: "center", lineBreak: false });
+    doc.fillColor("#f1f5f9").fontSize(6.5).font("Helvetica-Bold")
+      .text("COMPLIANCE", scoreX, y + 33, { width: scoreW, align: "center", lineBreak: false });
+    y += decBoxH + 12;
+
+    // ==================== KPI STAT CARDS ====================
+    const kpis = [
+      { label: "APPLICABLE", val: ov.applicable ?? 0, sub: `Executed: ${ov.executed ?? 0}`, color: "#0f172a" },
+      { label: "PASSED", val: ov.pass ?? 0, sub: `Coverage: ${ov.executionCoveragePct ?? 0}%`, color: "#059669" },
+      { label: "FAILED", val: ov.fail ?? 0, sub: `Critical: ${ov.criticalIssues ?? 0} • High: ${ov.highIssues ?? 0}`, color: "#dc2626" },
+      { label: "WARNINGS", val: ov.warning ?? 0, sub: `Blocked: ${ov.blocked ?? 0} • N/A: ${ov.notApplicable ?? 0}`, color: "#d97706" },
     ];
-    for (const [k, v] of summaryPairs) {
-      doc.font("Helvetica-Bold").text(`${k}: `, { continued: true }).font("Helvetica").text(String(v));
+    const cardGap = 8;
+    const cardW = (CONTENT_W - cardGap * 3) / 4;
+    const cardH = 48;
+    kpis.forEach((k, i) => {
+      const cx = MARGIN + i * (cardW + cardGap);
+      doc.roundedRect(cx, y, cardW, cardH, 5).fillAndStroke("#ffffff", "#cbd5e1");
+      doc.fillColor("#64748b").fontSize(7).font("Helvetica-Bold")
+        .text(k.label, cx + 10, y + 7, { width: cardW - 20, lineBreak: false });
+      doc.fillColor(k.color).fontSize(15).font("Helvetica-Bold")
+        .text(String(k.val), cx + 10, y + 17, { width: cardW - 20, lineBreak: false });
+      doc.fillColor("#64748b").fontSize(6.8).font("Helvetica")
+        .text(k.sub, cx + 10, y + 35, { width: cardW - 20, lineBreak: false });
+    });
+    y += cardH + 6;
+
+    // ==================== SECTION 1: EXECUTIVE SUMMARY ====================
+    sectionHeader("1", "Executive Summary");
+    const summaryRows = [
+      ["Client Company", ex.companyName || "—", "Assessment ID", ex.assessmentId || "—"],
+      ["Assessment Name", ex.assessmentName || "—", "Environment", ex.environment || "—"],
+      ["OCPI Version / Role", `OCPI ${ex.ocpiVersion || "2.2.1"} • ${ex.role || "—"}`, "Country / Party ID", `${ex.countryCode || "—"} / ${ex.partyId || "—"}`],
+      ["Technical Contact", `${ex.contactName || "—"} (${ex.contactEmail || "—"})`, "Generated At", new Date(ex.generatedAt || report.createdAt).toUTCString()],
+      ["Base URL", ex.baseUrl || "—", "Client Identifier", ex.clientIdentifier || "—"],
+    ];
+    const lblW = 92;
+    const valW = CONTENT_W / 2 - lblW;
+    summaryRows.forEach(([l1, v1, l2, v2], idx) => {
+      doc.font("Helvetica").fontSize(8.2);
+      const h1 = doc.heightOfString(String(v1), { width: valW - 10 });
+      const h2 = doc.heightOfString(String(v2), { width: valW - 10 });
+      const rh = Math.max(20, Math.ceil(Math.max(h1, h2)) + 10);
+      ensureSpace(rh);
+      const rx1 = MARGIN;
+      const rx2 = MARGIN + CONTENT_W / 2;
+      doc.rect(rx1, y, lblW, rh).fillAndStroke("#f1f5f9", "#e2e8f0");
+      doc.rect(rx1 + lblW, y, valW, rh).fillAndStroke(idx % 2 === 1 ? "#f8fafc" : "#ffffff", "#e2e8f0");
+      doc.rect(rx2, y, lblW, rh).fillAndStroke("#f1f5f9", "#e2e8f0");
+      doc.rect(rx2 + lblW, y, valW, rh).fillAndStroke(idx % 2 === 1 ? "#f8fafc" : "#ffffff", "#e2e8f0");
+
+      doc.font("Helvetica-Bold").fontSize(7.8).fillColor("#475569");
+      doc.text(l1, rx1 + 6, y + 6, { width: lblW - 10, lineBreak: false });
+      doc.text(l2, rx2 + 6, y + 6, { width: lblW - 10, lineBreak: false });
+      doc.font("Helvetica").fontSize(8).fillColor("#0f172a");
+      drawTextCell(v1, rx1 + lblW + 6, y + 6, valW - 12);
+      drawTextCell(v2, rx2 + lblW + 6, y + 6, valW - 12);
+      y += rh;
+    });
+
+    // ==================== SECTION 2: COMPLIANCE & LEVEL READINESS ====================
+    sectionHeader("2", "Compliance Overview & Certification Levels");
+    const lvlList = Array.isArray(report.levelBreakdown) ? report.levelBreakdown : [];
+    if (lvlList.length) {
+      const lGap = 8;
+      const lW = (CONTENT_W - lGap * (lvlList.length - 1)) / lvlList.length;
+      const lH = 62;
+      ensureSpace(lH + 10);
+      lvlList.forEach((lv, i) => {
+        const lx = MARGIN + i * (lW + lGap);
+        const st = statusStyle(lv.achieved ? "ACHIEVED" : lv.status);
+        doc.roundedRect(lx, y, lW, lH, 5).fillAndStroke("#ffffff", lv.achieved ? "#059669" : "#cbd5e1");
+        doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#334155")
+          .text(String(lv.label || lv.level), lx + 8, y + 7, { width: lW - 16, lineBreak: false });
+        doc.font("Helvetica-Bold").fontSize(13).fillColor(st.fg)
+          .text(`${lv.compliancePct ?? 0}%`, lx + 8, y + 20, { width: 58, lineBreak: false });
+        doc.roundedRect(lx + lW - 66, y + 21, 58, 14, 3).fill(st.bg);
+        doc.font("Helvetica-Bold").fontSize(6.3).fillColor(st.fg)
+          .text(st.label, lx + lW - 66, y + 25, { width: 58, align: "center", lineBreak: false });
+        doc.font("Helvetica").fontSize(6.8).fillColor("#64748b")
+          .text(String(lv.note || `${lv.pass ?? 0} pass • ${lv.fail ?? 0} fail • ${lv.applicable ?? 0} app.`), lx + 8, y + 40, { width: lW - 16, height: 19 });
+      });
+      y += lH + 10;
     }
 
-    // Section 2: Compliance Overview
-    sectionHeader("2. Compliance Overview");
-    doc.fontSize(9.5).font("Helvetica").fillColor("#1e293b");
-    doc.text(`Total Applicable: ${ov.applicable ?? 0}   |   Executed: ${ov.executed ?? 0}   |   Not Applicable: ${ov.notApplicable ?? 0}`);
-    doc.text(`PASS: ${ov.pass ?? 0}   |   FAIL: ${ov.fail ?? 0}   |   WARNING: ${ov.warning ?? 0}   |   BLOCKED: ${ov.blocked ?? 0}   |   NOT EXECUTED: ${ov.notExecuted ?? 0}`);
-    doc.moveDown(0.25);
-    doc.fontSize(8.5).fillColor("#475569").text(`Scoring Formula: ${report.scoringSnapshot?.methodology?.formula || ""}`);
-    if (Array.isArray(report.decisionReasons) && report.decisionReasons.length) {
-      doc.moveDown(0.25).fillColor("#334155").fontSize(9);
-      report.decisionReasons.forEach((r) => doc.text(`• ${r}`));
+    const formula = report.scoringSnapshot?.methodology?.formula || "";
+    const reasons = Array.isArray(report.decisionReasons) ? report.decisionReasons : [];
+    if (formula || reasons.length) {
+      doc.font("Helvetica").fontSize(8);
+      const rText = reasons.map((r) => `• ${r}`).join("\n");
+      const rH = (formula ? 14 : 0) + (reasons.length ? doc.heightOfString(rText, { width: CONTENT_W - 20, lineGap: 2 }) + 6 : 0) + 12;
+      ensureSpace(rH);
+      doc.roundedRect(MARGIN, y, CONTENT_W, rH, 4).fillAndStroke("#f8fafc", "#e2e8f0");
+      let innerY = y + 7;
+      if (formula) {
+        doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#475569")
+          .text(`Scoring Formula: `, MARGIN + 10, innerY, { width: CONTENT_W - 20, continued: true })
+          .font("Helvetica").text(formula);
+        innerY += 14;
+      }
+      if (reasons.length) {
+        doc.font("Helvetica").fontSize(8).fillColor("#1e293b")
+          .text(rText, MARGIN + 10, innerY, { width: CONTENT_W - 20, lineGap: 2 });
+      }
+      y += rH + 4;
     }
 
-    // Section 3: Module-wise Analysis (properly aligned table with explicit X/Y columns)
-    sectionHeader("3. Module-wise Compliance Analysis");
-    const tableX = 45;
-    const tableW = doc.page.width - 90; // 505.28pt on A4
-    const cols = [
+    // ==================== SECTION 3: MODULE-WISE COMPLIANCE ANALYSIS ====================
+    sectionHeader("3", "Module-wise Compliance Analysis");
+    const mCols = [
       { key: "module", label: "Module", width: 155, align: "left" },
       { key: "applicable", label: "App.", width: 38, align: "right" },
       { key: "executed", label: "Exec.", width: 38, align: "right" },
@@ -317,76 +449,53 @@ function renderReportPdfBuffer(report) {
       { key: "fail", label: "Fail", width: 38, align: "right" },
       { key: "warning", label: "Warn", width: 38, align: "right" },
       { key: "blocked", label: "Blk.", width: 38, align: "right" },
-      { key: "notApplicable", label: "N/A", width: 36, align: "right" },
-      { key: "criticalIssues", label: "Crit.", width: 36, align: "right" },
-      { key: "compliancePct", label: "Score %", width: 50, align: "right" },
+      { key: "notApplicable", label: "N/A", width: 38, align: "right" },
+      { key: "criticalIssues", label: "Crit.", width: 38, align: "right" },
+      { key: "compliancePct", label: "Score %", width: 56.28, align: "right" },
     ];
-    let colX = tableX;
-    for (const c of cols) {
-      c.x = colX;
-      colX += c.width;
-    }
+    let colX = MARGIN;
+    for (const c of mCols) { c.x = colX; colX += c.width; }
 
-    const drawModuleHeader = (y) => {
-      doc.rect(tableX, y, tableW, 20).fill("#0f172a");
-      doc.font("Helvetica-Bold").fontSize(8).fillColor("#ffffff");
-      for (const c of cols) {
-        doc.text(c.label, c.x + 4, y + 6, { width: c.width - 8, align: c.align, lineBreak: false });
+    const drawModuleHeader = () => {
+      doc.rect(MARGIN, y, CONTENT_W, 21).fill("#0f172a");
+      doc.font("Helvetica-Bold").fontSize(7.8).fillColor("#ffffff");
+      for (const c of mCols) {
+        doc.text(c.label, c.x + 5, y + 6.5, { width: c.width - 10, align: c.align, lineBreak: false });
       }
-      return y + 20;
+      y += 21;
     };
 
-    let rowY = drawModuleHeader(doc.y);
+    ensureSpace(46);
+    drawModuleHeader();
     const modRows = report.moduleAnalysis || [];
     modRows.forEach((m, idx) => {
-      if (rowY > doc.page.height - 75) {
-        doc.addPage();
-        rowY = drawModuleHeader(45);
-      }
       const rowH = 19;
-      doc.rect(tableX, rowY, tableW, rowH).fill(idx % 2 === 1 ? "#f8fafc" : "#ffffff");
-      doc.moveTo(tableX, rowY + rowH).lineTo(tableX + tableW, rowY + rowH).strokeColor("#e2e8f0").lineWidth(0.5).stroke();
-
-      doc.fontSize(8.2);
-      for (const c of cols) {
+      ensureSpace(rowH, drawModuleHeader);
+      doc.rect(MARGIN, y, CONTENT_W, rowH).fill(idx % 2 === 1 ? "#f8fafc" : "#ffffff");
+      doc.moveTo(MARGIN, y + rowH).lineTo(MARGIN + CONTENT_W, y + rowH).strokeColor("#e2e8f0").lineWidth(0.5).stroke();
+      doc.fontSize(8);
+      for (const c of mCols) {
         let val = m[c.key] ?? 0;
         let color = "#1e293b";
         let fontName = "Helvetica";
-        if (c.key === "module") {
-          fontName = "Helvetica-Bold";
-          val = String(val);
-        } else if (c.key === "compliancePct") {
+        if (c.key === "module") { fontName = "Helvetica-Bold"; val = String(val); }
+        else if (c.key === "compliancePct") {
           fontName = "Helvetica-Bold";
           const pct = Number(val) || 0;
           color = pct >= 95 ? "#059669" : pct >= 80 ? "#b45309" : "#dc2626";
           val = `${pct}%`;
-        } else if (c.key === "pass" && Number(val) > 0) {
-          color = "#059669";
-        } else if (c.key === "fail" && Number(val) > 0) {
-          color = "#dc2626";
-        } else if (c.key === "warning" && Number(val) > 0) {
-          color = "#d97706";
-        } else if (c.key === "criticalIssues" && Number(val) > 0) {
-          fontName = "Helvetica-Bold";
-          color = "#dc2626";
-        }
-        doc.font(fontName).fillColor(color).text(String(val), c.x + 4, rowY + 5, {
-          width: c.width - 8,
-          align: c.align,
-          lineBreak: false,
-        });
+        } else if (c.key === "pass" && Number(val) > 0) color = "#059669";
+        else if (c.key === "fail" && Number(val) > 0) color = "#dc2626";
+        else if (c.key === "warning" && Number(val) > 0) color = "#d97706";
+        else if (c.key === "criticalIssues" && Number(val) > 0) { fontName = "Helvetica-Bold"; color = "#dc2626"; }
+        doc.font(fontName).fillColor(color).text(String(val), c.x + 5, y + 5.5, { width: c.width - 10, align: c.align, lineBreak: false });
       }
-      rowY += rowH;
+      y += rowH;
     });
 
-    // Total summary row
     if (modRows.length) {
-      const totalRowH = 20;
-      if (rowY > doc.page.height - 65) {
-        doc.addPage();
-        rowY = 45;
-      }
-      doc.rect(tableX, rowY, tableW, totalRowH).fill("#e2e8f0");
+      ensureSpace(22);
+      doc.rect(MARGIN, y, CONTENT_W, 21).fill("#e2e8f0");
       const totalVals = {
         module: "TOTAL",
         applicable: ov.applicable ?? 0,
@@ -399,21 +508,15 @@ function renderReportPdfBuffer(report) {
         criticalIssues: ov.criticalIssues ?? 0,
         compliancePct: `${ov.compliancePct ?? 0}%`,
       };
-      doc.font("Helvetica-Bold").fontSize(8.3).fillColor("#0f172a");
-      for (const c of cols) {
-        doc.text(String(totalVals[c.key]), c.x + 4, rowY + 6, {
-          width: c.width - 8,
-          align: c.align,
-          lineBreak: false,
-        });
+      doc.font("Helvetica-Bold").fontSize(8.2).fillColor("#0f172a");
+      for (const c of mCols) {
+        doc.text(String(totalVals[c.key]), c.x + 5, y + 6.5, { width: c.width - 10, align: c.align, lineBreak: false });
       }
-      rowY += totalRowH;
+      y += 24;
     }
-    doc.x = 45;
-    doc.y = rowY + 10;
 
-    // Section 4: Technical Findings & Breaking Issues
-    sectionHeader("4. Breaking Issues, Root Cause Analysis & Recommendations");
+    // ==================== SECTION 4: BREAKING ISSUES & RCA ====================
+    sectionHeader("4", "Breaking Issues, Root Cause Analysis & Recommendations");
     const findingsList = [
       ...(report.technicalFindings?.critical || []),
       ...(report.technicalFindings?.high || []),
@@ -421,69 +524,234 @@ function renderReportPdfBuffer(report) {
       ...(report.technicalFindings?.low || []),
     ];
     if (!findingsList.length) {
-      doc.fontSize(9.5).fillColor("#059669").text("No failed or warning findings recorded in this assessment.");
+      doc.roundedRect(MARGIN, y, CONTENT_W, 28, 4).fillAndStroke("#ecfdf5", "#a7f3d0");
+      doc.font("Helvetica-Bold").fontSize(9).fillColor("#065f46")
+        .text("✓ No failed or warning findings recorded in this assessment.", MARGIN + 12, y + 9, { width: CONTENT_W - 24, lineBreak: false });
+      y += 34;
     } else {
       for (const f of findingsList.slice(0, 80)) {
-        if (doc.y > doc.page.height - 105) doc.addPage();
-        doc.font("Helvetica-Bold").fontSize(9).fillColor(f.severity === "CRITICAL" ? "#dc2626" : f.severity === "HIGH" ? "#b45309" : "#334155")
-          .text(`[${f.severity}${f.isBreaking ? " · BREAKING" : ""}] ${f.testCaseId} — ${f.title}`);
-        doc.font("Helvetica").fontSize(8.2).fillColor("#334155");
-        if (f.whyFailed) doc.text(`Issue: ${f.whyFailed}`);
-        if (f.rootCause) doc.text(`Root Cause: ${f.rootCause}`);
-        if (f.recommendation) doc.text(`Recommendation: ${f.recommendation}`);
-        doc.moveDown(0.35);
+        const accent = f.severity === "CRITICAL" ? "#dc2626" : f.severity === "HIGH" ? "#d97706" : f.severity === "MEDIUM" ? "#2563eb" : "#64748b";
+        const bodyLines = [];
+        if (f.whyFailed) bodyLines.push(["Issue: ", f.whyFailed]);
+        if (f.rootCause) bodyLines.push(["Root Cause: ", f.rootCause]);
+        if (f.recommendation) bodyLines.push(["Recommendation: ", f.recommendation]);
+
+        const textW = CONTENT_W - 26;
+        doc.font("Helvetica-Bold").fontSize(8.5);
+        const titleTxt = `[${f.severity}${f.isBreaking ? " • BREAKING" : ""}] ${f.testCaseId} — ${f.title}`;
+        const titleH = doc.heightOfString(titleTxt, { width: textW, lineGap: 1.5 });
+        let bodyH = 0;
+        doc.font("Helvetica").fontSize(7.8);
+        for (const [k, v] of bodyLines) {
+          bodyH += doc.heightOfString(`${k}${v}`, { width: textW, lineGap: 1.5 }) + 2;
+        }
+        const cardHeight = Math.max(30, titleH + bodyH + 16);
+        ensureSpace(cardHeight + 6);
+
+        doc.roundedRect(MARGIN, y, CONTENT_W, cardHeight, 4).fillAndStroke("#ffffff", "#cbd5e1");
+        doc.rect(MARGIN, y, 4, cardHeight).fill(accent);
+        let iy = y + 7;
+        doc.font("Helvetica-Bold").fontSize(8.5).fillColor(accent)
+          .text(titleTxt, MARGIN + 12, iy, { width: textW, lineGap: 1.5 });
+        iy += titleH + 4;
+        for (const [k, v] of bodyLines) {
+          doc.font("Helvetica-Bold").fontSize(7.8).fillColor("#334155")
+            .text(k, MARGIN + 12, iy, { width: textW, continued: true, lineGap: 1.5 })
+            .font("Helvetica").fillColor("#1e293b").text(String(v));
+          iy += doc.heightOfString(`${k}${v}`, { width: textW, lineGap: 1.5 }) + 2;
+        }
+        y += cardHeight + 7;
       }
     }
 
-    // Accepted / Ignored Warnings (documented even when test case is PASS)
+    // ==================== SECTION 4b: ACCEPTED / WAIVED CHECKS ====================
     if (report.technicalFindings?.acceptedWarnings?.length) {
-      sectionHeader("4b. Accepted / Waived Checks (Documented in Report)");
-      doc.fontSize(8.3).font("Helvetica").fillColor("#92400e");
+      sectionHeader("4b", "Accepted / Waived Checks (Documented in Report)");
       for (const w of report.technicalFindings.acceptedWarnings) {
-        if (doc.y > doc.page.height - 70) doc.addPage();
-        doc.font("Helvetica-Bold").text(`[WAIVED ${w.originalStatus || "WARN"} · Test: ${w.testStatus}] ${w.testCaseId} — ${w.rule}`);
-        doc.font("Helvetica").fillColor("#334155").text(`Detail: ${w.message}`);
-        doc.text(`Accepted by: ${w.ignoredBy}${w.ignoredReason ? ` — Reason: "${w.ignoredReason}"` : ""}`);
-        doc.fillColor("#92400e").moveDown(0.3);
+        const textW = CONTENT_W - 26;
+        const head = `[WAIVED ${w.originalStatus || "WARN"} • Test: ${w.testStatus}] ${w.testCaseId} — ${w.rule}`;
+        const detailLine = `Detail: ${w.message}`;
+        const accLine = `Accepted by: ${w.ignoredBy}${w.ignoredReason ? ` — Reason: "${w.ignoredReason}"` : ""}`;
+        doc.font("Helvetica-Bold").fontSize(8.2);
+        const hHead = doc.heightOfString(head, { width: textW, lineGap: 1.5 });
+        doc.font("Helvetica").fontSize(7.7);
+        const hDet = doc.heightOfString(detailLine, { width: textW, lineGap: 1.5 });
+        const hAcc = doc.heightOfString(accLine, { width: textW, lineGap: 1.5 });
+        const ch = hHead + hDet + hAcc + 18;
+        ensureSpace(ch + 6);
+        doc.roundedRect(MARGIN, y, CONTENT_W, ch, 4).fillAndStroke("#fffbeb", "#fcd34d");
+        doc.rect(MARGIN, y, 4, ch).fill("#d97706");
+        doc.font("Helvetica-Bold").fontSize(8.2).fillColor("#92400e").text(head, MARGIN + 12, y + 6, { width: textW, lineGap: 1.5 });
+        doc.font("Helvetica").fontSize(7.7).fillColor("#334155").text(detailLine, MARGIN + 12, y + 8 + hHead, { width: textW, lineGap: 1.5 });
+        doc.text(accLine, MARGIN + 12, y + 10 + hHead + hDet, { width: textW, lineGap: 1.5 });
+        y += ch + 6;
       }
     }
 
-    // General Advice
+    // ==================== SECTION 5: IMPROVEMENT ADVICE ====================
     if (report.technicalFindings?.advice?.length) {
-      sectionHeader("5. Improvement Advice & Best Practices");
-      doc.fontSize(8.8).font("Helvetica").fillColor("#1e293b");
-      report.technicalFindings.advice.forEach((a) => {
-        if (doc.y > doc.page.height - 60) doc.addPage();
-        doc.text(`• ${a}`);
+      sectionHeader("5", "Improvement Advice & Best Practices");
+      const adviceLines = report.technicalFindings.advice;
+      for (const a of adviceLines) {
+        doc.font("Helvetica").fontSize(8.2);
+        const ah = doc.heightOfString(`• ${a}`, { width: CONTENT_W - 18, lineGap: 2 });
+        ensureSpace(ah + 6);
+        doc.fillColor("#0d9488").text("•", MARGIN + 4, y, { lineBreak: false });
+        doc.fillColor("#1e293b").text(String(a), MARGIN + 14, y, { width: CONTENT_W - 18, lineGap: 2 });
+        y += ah + 4;
+      }
+    }
+
+    // ==================== SECTION 6: DETAILED TEST CASE RESULTS TABLE ====================
+    sectionHeader("6", "Detailed Test Case Results");
+    const tcCols = [
+      { key: "id", label: "Test ID", width: 68, align: "left" },
+      { key: "module", label: "Module", width: 74, align: "left" },
+      { key: "title", label: "Test Case Title", width: 158, align: "left" },
+      { key: "prio", label: "Prio / Sev", width: 55, align: "center" },
+      { key: "status", label: "Status", width: 58, align: "center" },
+      { key: "summary", label: "Actual Result", width: 102.28, align: "left" },
+    ];
+    let tx = MARGIN;
+    for (const c of tcCols) { c.x = tx; tx += c.width; }
+
+    const drawTcHeader = () => {
+      doc.rect(MARGIN, y, CONTENT_W, 20).fill("#0f172a");
+      doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#ffffff");
+      for (const c of tcCols) {
+        doc.text(c.label, c.x + 4, y + 6, { width: c.width - 8, align: c.align, lineBreak: false });
+      }
+      y += 20;
+    };
+
+    const details = report.detailedResults || [];
+    if (!details.length) {
+      doc.font("Helvetica").fontSize(8.5).fillColor("#64748b").text("No detailed test case records attached.", MARGIN, y);
+      y += 16;
+    } else {
+      ensureSpace(46);
+      drawTcHeader();
+      details.forEach((tc, idx) => {
+        const idTxt = String(tc.testCaseId || "");
+        const modTxt = String(tc.module || "");
+        const titleTxt = String(tc.title || "");
+        const sevShortMap = { CRITICAL: "CRIT", HIGH: "HIGH", MEDIUM: "MED", LOW: "LOW", INFO: "INFO" };
+        const sevKey = String(tc.severity || "HIGH").toUpperCase();
+        const prioTxt = `${tc.priority || "P1"} / ${sevShortMap[sevKey] || sevKey.slice(0, 4)}`;
+        const sumTxt = String(tc.actualSummary || "—").slice(0, 220);
+
+        doc.font("Helvetica").fontSize(7.2);
+        const hTitle = doc.heightOfString(titleTxt, { width: tcCols[2].width - 8, lineGap: 1.2 });
+        const hMod = doc.heightOfString(modTxt, { width: tcCols[1].width - 8, lineGap: 1.2 });
+        const hSum = doc.heightOfString(sumTxt, { width: tcCols[5].width - 8, lineGap: 1.2 });
+        const rh = Math.max(22, Math.ceil(Math.max(hTitle, hMod, hSum)) + 9);
+
+        ensureSpace(rh, drawTcHeader);
+
+        doc.rect(MARGIN, y, CONTENT_W, rh).fill(idx % 2 === 1 ? "#f8fafc" : "#ffffff");
+        doc.moveTo(MARGIN, y + rh).lineTo(MARGIN + CONTENT_W, y + rh).strokeColor("#e2e8f0").lineWidth(0.5).stroke();
+
+        // Test ID
+        doc.font("Helvetica-Bold").fontSize(7.2).fillColor("#0f172a")
+          .text(idTxt, tcCols[0].x + 4, y + 5.5, { width: tcCols[0].width - 8, lineBreak: false });
+        // Module
+        doc.font("Helvetica").fontSize(7).fillColor("#475569")
+          .text(modTxt, tcCols[1].x + 4, y + 5.5, { width: tcCols[1].width - 8, lineGap: 1.2 });
+        // Title
+        doc.font("Helvetica").fontSize(7.2).fillColor("#1e293b")
+          .text(titleTxt, tcCols[2].x + 4, y + 5.5, { width: tcCols[2].width - 8, lineGap: 1.2 });
+        // Prio / Sev
+        doc.font("Helvetica-Bold").fontSize(6.8).fillColor(tc.severity === "CRITICAL" ? "#dc2626" : tc.severity === "HIGH" ? "#b45309" : "#475569")
+          .text(prioTxt, tcCols[3].x + 3, y + 6, { width: tcCols[3].width - 6, align: "center", lineBreak: false });
+        // Status pill
+        const st = statusStyle(tc.status);
+        const pillW = tcCols[4].width - 8;
+        const pillX = tcCols[4].x + 4;
+        const pillY = y + Math.max(4, (rh - 13) / 2);
+        doc.roundedRect(pillX, pillY, pillW, 13, 3).fill(st.bg);
+        doc.font("Helvetica-Bold").fontSize(6.2).fillColor(st.fg)
+          .text(st.label, pillX, pillY + 3.5, { width: pillW, align: "center", lineBreak: false });
+        // Actual Summary
+        doc.font("Helvetica").fontSize(6.9).fillColor("#334155")
+          .text(sumTxt, tcCols[5].x + 4, y + 5.5, { width: tcCols[5].width - 8, lineGap: 1.2 });
+
+        y += rh;
       });
     }
 
-    // Section 6: Approval History
-    sectionHeader("6. Detailed Test Case Summary & Approval Sign-Off");
-    doc.fontSize(8).font("Helvetica").fillColor("#1e293b");
-    for (const tc of report.detailedResults || []) {
-      if (doc.y > doc.page.height - 55) doc.addPage();
-      doc.text(`${tc.testCaseId} [${tc.status}] (${tc.priority}/${tc.severity}) — ${tc.module}: ${tc.title} | ${tc.actualSummary}`);
+    // ==================== SECTION 7: APPROVAL SIGN-OFF HISTORY ====================
+    sectionHeader("7", "Approval History & Sign-Off");
+    const ahCols = [
+      { label: "Action / Status", width: 105 },
+      { label: "Decision", width: 108 },
+      { label: "By (Role)", width: 108 },
+      { label: "Timestamp & Comment", width: 194.28 },
+    ];
+    let ax = MARGIN;
+    for (const c of ahCols) { c.x = ax; ax += c.width; }
+
+    const drawAhHeader = () => {
+      doc.rect(MARGIN, y, CONTENT_W, 19).fill("#0f172a");
+      doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#ffffff");
+      for (const c of ahCols) {
+        doc.text(c.label, c.x + 5, y + 5.5, { width: c.width - 10, lineBreak: false });
+      }
+      y += 19;
+    };
+
+    const hist = report.approvalHistory || [];
+    if (!hist.length) {
+      doc.font("Helvetica").fontSize(8.2).fillColor("#64748b").text("No approval history entries.", MARGIN, y);
+    } else {
+      ensureSpace(42);
+      drawAhHeader();
+      hist.forEach((h, idx) => {
+        const c1 = `${h.action || "—"} (${h.status || "—"})`;
+        const c2 = String(h.decision || "—").replace(/_/g, " ");
+        const c3 = `${h.byUsername || "system"} (${h.byRole || "SYSTEM"})`;
+        const c4 = `${new Date(h.timestamp || Date.now()).toUTCString()}${h.comment ? `\n"${h.comment}"` : ""}`;
+        doc.font("Helvetica").fontSize(7.4);
+        const rh = Math.max(22, Math.ceil(doc.heightOfString(c4, { width: ahCols[3].width - 10, lineGap: 1.5 })) + 10);
+        ensureSpace(rh, drawAhHeader);
+        doc.rect(MARGIN, y, CONTENT_W, rh).fill(idx % 2 === 1 ? "#f8fafc" : "#ffffff");
+        doc.moveTo(MARGIN, y + rh).lineTo(MARGIN + CONTENT_W, y + rh).strokeColor("#e2e8f0").lineWidth(0.5).stroke();
+        doc.font("Helvetica-Bold").fillColor("#0f172a").text(c1, ahCols[0].x + 5, y + 6, { width: ahCols[0].width - 10, lineGap: 1.5 });
+        doc.font("Helvetica").fillColor("#334155").text(c2, ahCols[1].x + 5, y + 6, { width: ahCols[1].width - 10, lineGap: 1.5 });
+        doc.text(c3, ahCols[2].x + 5, y + 6, { width: ahCols[2].width - 10, lineGap: 1.5 });
+        doc.text(c4, ahCols[3].x + 5, y + 6, { width: ahCols[3].width - 10, lineGap: 1.5 });
+        y += rh;
+      });
     }
 
-    doc.moveDown(0.8);
-    if (doc.y > doc.page.height - 90) doc.addPage();
-    doc.font("Helvetica-Bold").fontSize(9.5).fillColor("#0f172a").text("Approval History");
-    doc.font("Helvetica").fontSize(8.5).fillColor("#334155");
-    for (const h of report.approvalHistory || []) {
-      doc.text(`• ${h.action} (${h.status}) — Decision: ${h.decision} — By: ${h.byUsername} (${h.byRole}) — ${new Date(h.timestamp).toUTCString()}${h.comment ? ` — "${h.comment}"` : ""}`);
-    }
-
-    // Footer note on all pages
+    // ==================== RUNNING HEADERS (p2+) & FOOTERS (all pages) ====================
+    // Temporarily zero top/bottom margins so PDFKit never spawns blank overflow pages when stamping headers/footers.
     const range = doc.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i++) {
       doc.switchToPage(i);
-      doc.fontSize(7.5).fillColor("#64748b").text(
-        `Confidential · All authorization headers and client OCPI credentials are masked. Page ${i + 1} of ${range.count}`,
-        45,
-        doc.page.height - 28,
-        { align: "center", width: doc.page.width - 90 }
+      const oldTop = doc.page.margins.top;
+      const oldBottom = doc.page.margins.bottom;
+      doc.page.margins.top = 0;
+      doc.page.margins.bottom = 0;
+      if (i > range.start) {
+        doc.font("Helvetica-Bold").fontSize(7.5).fillColor("#64748b")
+          .text(`${report.issuerName || "ChargeRoam CertLab"}  •  OCPI ${ex.ocpiVersion || "2.2.1"} Compliance Report  •  ${certLabel}`, MARGIN, 18, { width: CONTENT_W, lineBreak: false });
+        doc.moveTo(MARGIN, 30).lineTo(MARGIN + CONTENT_W, 30).strokeColor("#e2e8f0").lineWidth(0.5).stroke();
+      }
+      doc.moveTo(MARGIN, PAGE_H - 36).lineTo(MARGIN + CONTENT_W, PAGE_H - 36).strokeColor("#e2e8f0").lineWidth(0.5).stroke();
+      doc.font("Helvetica").fontSize(7.2).fillColor("#64748b").text(
+        `Confidential  •  All authorization headers & client OCPI credentials are masked`,
+        MARGIN,
+        PAGE_H - 27,
+        { width: CONTENT_W - 90, align: "left", lineBreak: false }
       );
+      doc.font("Helvetica-Bold").fontSize(7.2).fillColor("#475569").text(
+        `Page ${i + 1} of ${range.count}`,
+        MARGIN + CONTENT_W - 90,
+        PAGE_H - 27,
+        { width: 90, align: "right", lineBreak: false }
+      );
+      doc.page.margins.top = oldTop;
+      doc.page.margins.bottom = oldBottom;
     }
 
     doc.end();
